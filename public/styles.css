@@ -578,7 +578,8 @@ table.audit .act-released { background: rgba(61,220,151,.12); color: #7fe0b6; }
 .compare small.sub { display: block; color: var(--muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
 .compare.rigor td.num em.pm { display: block; margin: 2px 0 0; }
 .heldout-h .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-table.audit small.h { display: block; font-family: var(--mono); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+table.audit { table-layout: auto; } table.audit td.num { white-space: normal; }
+table.audit small.h { display: block; white-space: nowrap; font-family: var(--mono); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 table.audit tr.tampered td { background: rgba(220,38,60,.16); box-shadow: inset 0 0 0 0 transparent; }
 table.audit tr.tampered td:first-child { box-shadow: inset 2px 0 0 #dc263c; }
 table.audit tr.tampered small.h { color: #f08a87; }

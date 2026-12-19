@@ -89,9 +89,28 @@ For context only: the published Multi-GNN results on IBM AMLworld HI-Small are a
 
 ## Why it matters
 
-- Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).
-- RBI launched **MuleHunter.AI** and asked banks to collaborate on mule detection, because a mule ring rarely lives inside one bank.
+- Financial cyber fraud reported on the National Cyber Crime Reporting Portal came to ₹22,848 crore in 2024 and ₹22,495 crore in 2025 ([MHA via PIB, 11 Feb 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2226441)). By 31 Jan 2026, 27.37 lakh layer-1 mule accounts had been shared through I4C's Suspect Registry ([PIB, 24 Mar 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2244499)).
+- RBI's innovation hub built **MuleHunter.AI** for mule account detection and RBI encouraged banks to work with it ([RBI, 6 Dec 2024](https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=59245)); it was live in 23 banks by 17 Dec 2025 ([RBI Trend and Progress 2024-25](https://rbidocs.rbi.org.in/rdocs/Publications/PDFs/0RTP291220258C89B9E5F3F240AEB82AC25A1707A8C6.PDF)). A mule ring rarely lives inside one bank.
 - MuleScope shows the gap directly: a single bank alone catches about half the mules and almost never sees a whole ring. Joining the graph across banks maps rings end to end.
+
+## Impact & compliance
+
+The Metrics tab has an **Impact & compliance** box (`public/roi.js`, tests in `scripts/test_roi.js`).
+
+**ROI estimator.** Pick bank size, mule-routed fraud per year, how much alerted money is actually held and returned, and how much of the synthetic gain you expect to carry over to production. It combines those with MuleScope's own measured ratios: false positives vs the legacy volume rule (3 vs 143 on seed 2029), money still inside the ring at first alert in the cash-out replay (96.7% vs about 50% for the volume rule once its missed rings are counted), and single-bank vs consortium recall (53.7% vs 85.6%, rules only). With the defaults (50 lakh accounts, ₹50 Cr exposure, 30% held and returned, 50% of the gain carries over, 40 legacy false alerts per lakh accounts per month, 0.5 h per false alert at ₹800/h) the estimate is about **₹3.5 Cr protected and ~5,900 analyst hours saved per year** against a pricing sketch of ₹1.45 Cr per year (₹4 / 2 / 1 per account per year in tiers plus a ₹25 L consortium fee; ₹50 L onboarding, payback about 2.4 months). For one bank alone the same inputs give about ₹0.8 Cr. Every figure is an estimate from synthetic measurements and stated assumptions, not a forecast.
+
+**Compliance mapping.** How MuleScope is designed to support, not certify:
+
+| Need | How MuleScope supports it |
+|---|---|
+| RBI: AI/ML mule detection (MuleHunter.AI, RBIH) [1][2] | Explainable account-level mule scores plus a cross-bank graph, alongside existing monitoring |
+| FIU-IND: STR within seven working days of being satisfied a transaction is suspicious; monthly CTR by the 15th for cash above ₹10 lakh; filing via FINnet 2.0 / FINGate 2.0 [3][4] | One-click STR-style draft (`sar.js`) for a compliance officer to review and file |
+| DPDP Act 2023 s.8(5) reasonable security safeguards; DPDP Rules 2025 r.6(1)(a) encryption, masking or virtual tokens, r.7 breach to the Board within 72 hours; most Rules apply 18 months after 14 Nov 2025 [5][6] | Banks join on salted SHA-256 tokens, so raw identifiers stay inside each bank (`privacy.js`). Tokens are pseudonymous and should still be treated as personal data |
+| I4C / NCRP and CFCFRMS: ₹8,690 Cr saved across 24.65 lakh complaints by 31 Jan 2026 [7][8] | Ring maps from victim entry to cash-out to act on complaints and registry matches (no live integration) |
+| Proportionate action on innocent receivers | Lien on the traced amount instead of a full freeze (`freeze.js`) |
+| Human in the loop | Reason codes on every alert; drafts require compliance approval |
+
+Sources (accessed 19 Dec 2026): [1] [RBI, Statement on Developmental and Regulatory Policies, 6 Dec 2024](https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=59245) · [2] [RBI, Report on Trend and Progress of Banking in India 2024-25](https://rbidocs.rbi.org.in/rdocs/Publications/PDFs/0RTP291220258C89B9E5F3F240AEB82AC25A1707A8C6.PDF) · [3] [FIU-IND reporting brochure](https://fiuindia.gov.in/pdfs/downloads/Brochures%20on%20FIU.pdf) · [4] [FIU-IND FINnet 2.0](https://fiuindia.gov.in/files/misc/finnet2.html) · [5] [DPDP Act 2023](https://www.meity.gov.in/static/uploads/2024/02/Digital-Personal-Data-Protection-Act-2023.pdf) · [6] [DPDP Rules 2025](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf) · [7] [PIB, 11 Feb 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2226441) · [8] [PIB, 24 Mar 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2244499). Not legal advice.
 
 ## What is in the synthetic graph
 
@@ -172,6 +191,7 @@ public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark an
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
 public/csvimport.js CSV import (own transaction files), sample in public/samples/
+public/roi.js       impact estimator and regulatory mapping (Metrics tab)
 ```
 
 ## Next steps

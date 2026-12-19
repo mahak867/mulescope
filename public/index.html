@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MuleScope · FIN06 Cross-Bank Mule Network Detection</title>
+<meta name="description" content="Explainable cross-bank money-mule network detection on a synthetic multi-bank transaction graph. Hackday 2.0 · FIN06." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%235350D1'/><circle cx='16' cy='16' r='5' fill='%23ff4d5e'/></svg>" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo"><span></span></div>
+    <div>
+      <h1>MuleScope</h1>
+      <p>FIN06 · Cross-bank mule network detection</p>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="scopeSeg" title="Who can see the graph">
+      <button data-scope="bank">Single bank</button>
+      <button data-scope="consortium" class="on">Consortium</button>
+    </div>
+    <div class="seg" id="viewSeg" title="Colour nodes by">
+      <button data-view="risk" class="on">Risk</button>
+      <button data-view="outcome">vs truth</button>
+    </div>
+    <label class="slider">Threshold <b id="thVal">50</b>
+      <input id="th" type="range" min="10" max="90" step="1" value="50" />
+    </label>
+    <label class="seed">Seed <input id="seed" type="number" value="2029" /></label>
+    <button id="regen" class="ghost">New dataset</button>
+    <button id="inject" class="primary">⚡ Inject mule ring</button>
+  </div>
+</header>
+
+<section class="strip" id="strip"></section>
+
+<main class="layout">
+  <section class="stage">
+    <canvas id="graph"></canvas>
+    <div class="legend" id="legend"></div>
+    <div class="hint" id="hint">Scroll to zoom · drag to pan · click an account</div>
+    <div class="toast" id="toast"></div>
+    <div class="focusbar" id="focusbar" hidden>
+      <span id="focusLabel"></span>
+      <button id="clearFocus" class="ghost small">Show all</button>
+    </div>
+  </section>
+
+  <aside class="side">
+    <nav class="tabs">
+      <button data-tab="metrics" class="on">Metrics</button>
+      <button data-tab="clusters">Clusters <i id="clCount"></i></button>
+      <button data-tab="alerts">Alerts <i id="alCount"></i></button>
+      <button data-tab="inspect">Inspector</button>
+      <button data-tab="about">How</button>
+    </nav>
+    <div class="panel on" id="tab-metrics"></div>
+    <div class="panel" id="tab-clusters"></div>
+    <div class="panel" id="tab-alerts"></div>
+    <div class="panel" id="tab-inspect"><p class="empty">Click any account on the graph, or a row in Alerts.</p></div>
+    <div class="panel" id="tab-about"></div>
+  </aside>
+</main>
+
+<script src="vendor/d3.min.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

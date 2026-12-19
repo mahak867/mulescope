@@ -1,0 +1,522 @@
+/* MuleScope UI — canvas force graph + analyst panels. */
+(function () {
+  'use strict';
+  const E = window.MuleEngine;
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const inr = (x) => '₹' + Math.round(x).toLocaleString('en-IN');
+  const inrShort = (x) => x >= 1e7 ? '₹' + (x / 1e7).toFixed(2) + ' Cr' : x >= 1e5 ? '₹' + (x / 1e5).toFixed(1) + ' L' : inr(x);
+  const pct = (x) => (x * 100).toFixed(1) + '%';
+  const when = (t) => { const d = Math.floor(t / 24) + 1, h = Math.floor(t % 24), m = Math.floor((t % 1) * 60); return `D${d} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
+  const COLORS = { slate: '#353a55', red: '#ff4d5e', amber: '#ffb020', violet: '#b18cff', teal: '#36c5d6', green: '#3ddc97', accent: '#7b78ff' };
+  const HUB_KINDS = new Set(['merchant', 'biller', 'payroll', 'business']);
+  const RING_TYPES = ['collector', 'layering', 'smurf', 'cycle'];
+
+  const S = {
+    seed: 2029, th: 50, scope: 'consortium', view: 'risk',
+    data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
+    pulse: new Map(), injectCount: 0,
+  };
+
+  // ---------- data / scoring ----------
+  function load(seed) {
+    S.seed = seed;
+    S.data = E.generate({ seed });
+    S.selected = null; S.focus = null; S.pulse.clear();
+    rescore();
+    buildGraph(true);
+    renderAll();
+  }
+  function rescore() {
+    const t0 = performance.now();
+    S.res = E.run(S.data, S.th, S.scope);
+    S.lastMs = performance.now() - t0;
+    S.other = E.run(S.data, S.th, S.scope === 'bank' ? 'consortium' : 'bank');
+  }
+
+  // ---------- graph ----------
+  const canvas = $('#graph');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1, transform = d3.zoomIdentity;
+  let nodes = [], links = [], nodeById = new Map(), adj = new Map(), sim = null;
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    DPR = window.devicePixelRatio || 1;
+    W = r.width; H = r.height;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+  }
+
+  function buildGraph(fresh) {
+    const prev = fresh ? new Map() : new Map(nodes.map((n) => [n.id, n]));
+    const vol = new Map();
+    const pair = new Map();
+    for (const x of S.data.txns) {
+      const a = S.data.byId.get(x.src), b = S.data.byId.get(x.dst);
+      vol.set(x.src, (vol.get(x.src) || 0) + x.amt); vol.set(x.dst, (vol.get(x.dst) || 0) + x.amt);
+      if (a.system || b.system) continue;
+      const k = x.src < x.dst ? x.src + '|' + x.dst : x.dst + '|' + x.src;
+      let p = pair.get(k);
+      if (!p) { p = { source: x.src, target: x.dst, amt: 0, n: 0, dirs: new Set(), cross: a.bank !== b.bank }; pair.set(k, p); }
+      p.amt += x.amt; p.n++; p.dirs.add(x.src);
+    }
+    nodes = S.data.accounts.filter((a) => !a.system).map((a) => {
+      const old = prev.get(a.id);
+      const v = vol.get(a.id) || 1000;
+      const n = { id: a.id, a, vol: v, r: 1.6 + Math.max(0, Math.log10(v) - 3) * 1.15 };
+      if (old) { n.x = old.x; n.y = old.y; n.vx = old.vx; n.vy = old.vy; }
+      else if (!fresh) { n.x = (Math.random() - 0.5) * 60; n.y = (Math.random() - 0.5) * 60; }
+      return n;
+    });
+    nodeById = new Map(nodes.map((n) => [n.id, n]));
+    links = [...pair.values()];
+    adj = new Map(nodes.map((n) => [n.id, new Set()]));
+    for (const l of links) { adj.get(l.source).add(l.target); adj.get(l.target).add(l.source); }
+
+    if (sim) sim.stop();
+    sim = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.amt / l.n >= 10000 ? 16 : 46)).strength((l) => (l.amt / l.n >= 10000 ? 0.7 : 0.025)))
+      .force('charge', d3.forceManyBody().strength(-16).distanceMax(260))
+      .force('x', d3.forceX(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
+      .force('y', d3.forceY(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
+      .force('radial', d3.forceRadial((d) => (isFlagged(d) ? 340 : 0), 0, 0).strength((d) => (isFlagged(d) ? 0.09 : 0)))
+      .force('collide', d3.forceCollide((d) => d.r + 1))
+      .alphaDecay(0.03)
+      .stop();
+    if (fresh) { for (let i = 0; i < 220; i++) sim.tick(); }
+    sim.alpha(fresh ? 0.25 : 0.5).restart();
+    if (fresh) fitTo(nodes, 0);
+  }
+
+  // layout only: alerts drift to an outer orbit so mule clusters separate from the legitimate economy
+  const isFlagged = (d) => S.res.flagged.has(d.id);
+  function relayout() {
+    if (!sim) return;
+    for (const f of ['x', 'y', 'radial']) { const fo = sim.force(f); fo.strength(fo.strength()); }
+    sim.alpha(0.4).restart();
+  }
+
+  function nodeColor(n) {
+    const s = S.res.scores.get(n.id);
+    const flagged = s.score >= S.th;
+    if (S.view === 'outcome') {
+      const lab = n.a.label;
+      if (lab && flagged) return COLORS.red;
+      if (!lab && flagged) return COLORS.amber;
+      if (lab && !flagged) return COLORS.violet;
+      return COLORS.slate;
+    }
+    if (flagged) return d3.interpolateRgb('#ff8a3d', '#ff2d55')((s.score - S.th) / Math.max(1, 100 - S.th));
+    if (s.score >= S.th - 15) return '#8a6a3a';
+    return COLORS.slate;
+  }
+
+  let dash = 0;
+  function draw() {
+    dash = (dash + 0.6) % 1000;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.translate(W / 2 + transform.x, H / 2 + transform.y);
+    ctx.scale(transform.k, transform.k);
+    const k = transform.k;
+    const flagged = S.res.flagged;
+    const focus = S.focus;
+    const bankScope = S.scope === 'bank';
+
+    // faint background edges, one path
+    ctx.beginPath();
+    for (const l of links) {
+      if (bankScope && l.cross) continue;
+      if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
+      if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
+      ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
+    }
+    ctx.strokeStyle = focus ? 'rgba(140,145,190,0.025)' : 'rgba(140,145,190,0.055)';
+    ctx.lineWidth = 0.6 / k;
+    ctx.stroke();
+
+    // cross-bank edges hidden in single-bank view: draw as ghost dashes
+    if (bankScope) {
+      ctx.beginPath();
+      for (const l of links) if (l.cross && flagged.has(l.source.id) && flagged.has(l.target.id)) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+      ctx.setLineDash([3 / k, 5 / k]);
+      ctx.strokeStyle = 'rgba(177,140,255,0.25)';
+      ctx.lineWidth = 0.8 / k; ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    // risky edges
+    ctx.beginPath();
+    for (const l of links) {
+      if (bankScope && l.cross) continue;
+      if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
+      if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
+      ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
+    }
+    ctx.strokeStyle = focus ? 'rgba(255,77,94,0.15)' : 'rgba(255,77,94,0.45)';
+    ctx.lineWidth = 1.1 / k; ctx.stroke();
+
+    // focused edges with moving dashes in the direction of money
+    if (focus) {
+      for (const l of links) {
+        if (!(focus.has(l.source.id) && focus.has(l.target.id))) continue;
+        if (bankScope && l.cross) continue;
+        const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
+        const srcIsSource = l.dirs.has(l.source.id);
+        const a = srcIsSource ? l.source : l.target, b = srcIsSource ? l.target : l.source;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.setLineDash([4 / k, 4 / k]);
+        ctx.lineDashOffset = -dash / k;
+        ctx.strokeStyle = risky ? 'rgba(255,77,94,0.95)' : 'rgba(123,120,255,0.6)';
+        ctx.lineWidth = Math.min(3.2, 0.8 + Math.log10(l.amt) / 3) / k;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    // nodes
+    const now = performance.now();
+    for (const n of nodes) {
+      const s = S.res.scores.get(n.id);
+      const isF = flagged.has(n.id);
+      const dim = focus && !focus.has(n.id);
+      ctx.globalAlpha = dim ? 0.12 : 1;
+      const r = n.r + (isF ? 1.4 : 0);
+      if (isF && !dim) {
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,60,90,0.12)'; ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = nodeColor(n); ctx.fill();
+      if (s.f.hub) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
+      if (S.selected === n.id) { ctx.lineWidth = 2.4 / k; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+      const p = S.pulse.get(n.id);
+      if (p) {
+        const age = (now - p) / 1000;
+        if (age > 9) S.pulse.delete(n.id);
+        else {
+          const ph = (age % 1.2) / 1.2;
+          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 + ph * 16, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(123,120,255,${0.9 * (1 - ph)})`; ctx.lineWidth = 2 / k; ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // labels
+    ctx.font = `${11 / k}px IBM Plex Mono, monospace`;
+    ctx.textBaseline = 'middle';
+    for (const n of nodes) {
+      const s = S.res.scores.get(n.id);
+      const show = S.selected === n.id || (focus && focus.has(n.id) && (flagged.has(n.id) || k > 1.3)) || (!focus && k > 2.2 && flagged.has(n.id)) || (!focus && k > 1 && s.f.hub && n.r > 6.5);
+      if (!show) continue;
+      ctx.fillStyle = s.f.hub && !flagged.has(n.id) ? 'rgba(143,230,240,0.85)' : 'rgba(232,233,242,0.92)';
+      ctx.fillText(n.id + (flagged.has(n.id) ? ` · ${s.score}` : ''), n.x + n.r + 4 / k, n.y);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  function fitTo(list, ms = 600) {
+    if (!list.length) return;
+    const xs = list.map((n) => n.x), ys = list.map((n) => n.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const k = Math.min(4, 0.85 * Math.min(W / Math.max(40, x1 - x0), H / Math.max(40, y1 - y0)));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const t = d3.zoomIdentity.translate(-cx * k, -cy * k).scale(k);
+    d3.select(canvas).transition().duration(ms).call(zoom.transform, t);
+  }
+
+  const zoom = d3.zoom().scaleExtent([0.2, 12]).on('zoom', (ev) => { transform = ev.transform; });
+  d3.select(canvas).call(zoom).on('dblclick.zoom', null);
+  canvas.addEventListener('click', (ev) => {
+    const r = canvas.getBoundingClientRect();
+    const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
+    const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
+    const n = sim.find(x, y, 14 / transform.k);
+    if (n) selectAccount(n.id, true);
+    else if (S.focus) clearFocus();
+  });
+
+  function setFocus(ids, label, fit = true) {
+    S.focus = new Set(ids);
+    S.focusLabel = label;
+    $('#focusbar').hidden = false;
+    $('#focusLabel').textContent = label;
+    if (fit) fitTo(ids.map((id) => nodeById.get(id)).filter(Boolean));
+  }
+  function clearFocus() {
+    S.focus = null; S.selected = null;
+    $('#focusbar').hidden = true;
+    renderInspector();
+    fitTo(nodes);
+  }
+  $('#clearFocus').onclick = clearFocus;
+
+  function selectAccount(id, fromGraph) {
+    S.selected = id;
+    const ids = [id, ...(adj.get(id) || [])];
+    setFocus(ids, `${id} and ${ids.length - 1} direct counterparties`, !fromGraph || ids.length > 1);
+    renderInspector();
+    showTab('inspect');
+  }
+
+  // ---------- panels ----------
+  function showTab(name) {
+    $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+    $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'tab-' + name));
+  }
+  $$('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+
+  function renderStrip() {
+    const accts = S.data.accounts.filter((a) => !a.system);
+    let value = 0;
+    for (const x of S.data.txns) value += x.amt;
+    let atRisk = 0;
+    for (const id of S.res.flagged) atRisk += S.res.scores.get(id).f.inAmt;
+    const cells = [
+      ['Accounts', accts.length.toLocaleString('en-IN')],
+      ['Banks', E.BANKS.length],
+      ['Transactions', S.data.txns.length.toLocaleString('en-IN')],
+      ['Value moved', inrShort(value)],
+      ['Planted rings', S.data.rings.length],
+      ['Alerts', S.res.flagged.size, true],
+      ['Value through alerts', inrShort(atRisk), true],
+      ['Scored in', S.lastMs.toFixed(0) + ' ms'],
+    ];
+    $('#strip').innerHTML = cells.map(([k, v, w]) => `<div class="${w ? 'warn' : ''}"><b>${v}</b><span>${k}</span></div>`).join('');
+  }
+
+  function renderLegend() {
+    const rows = S.view === 'risk'
+      ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
+      : [[COLORS.red, 'True positive (planted mule caught)'], [COLORS.amber, 'False positive'], [COLORS.violet, 'Missed mule'], [COLORS.slate, 'True negative'], ['ring', 'Legit hub profile']];
+    let html = rows.map(([c, t]) => `<div><i class="${c === 'ring' ? 'ring' : ''}" style="${c === 'ring' ? '' : 'background:' + c}"></i>${t}</div>`).join('');
+    if (S.scope === 'bank') html += `<div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Cross-bank link a single bank cannot see</div>`;
+    $('#legend').innerHTML = html;
+  }
+
+  function curveSvg(curve) {
+    const w = 380, h = 150, pl = 28, pb = 20, pt = 8;
+    const x = (th) => pl + ((th - 5) / 90) * (w - pl - 8);
+    const y = (v) => pt + (1 - v) * (h - pt - pb);
+    const line = (key) => curve.map((p, i) => `${i ? 'L' : 'M'}${x(p.th).toFixed(1)},${y(p[key]).toFixed(1)}`).join('');
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${pl}" x2="${w - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#242840"/><text x="2" y="${y(v) + 3}">${v * 100 | 0}%</text>`).join('');
+    const ticks = [10, 30, 50, 70, 90].map((t) => `<text x="${x(t) - 6}" y="${h - 5}">${t}</text>`).join('');
+    return `<svg viewBox="0 0 ${w} ${h}">${grid}${ticks}
+      <path d="${line('precision')}" fill="none" stroke="#3ddc97" stroke-width="2"/>
+      <path d="${line('recall')}" fill="none" stroke="#7b78ff" stroke-width="2"/>
+      <path d="${line('f1')}" fill="none" stroke="#ffb020" stroke-width="1.4" stroke-dasharray="4 3"/>
+      <line x1="${x(S.th)}" x2="${x(S.th)}" y1="${pt}" y2="${h - pb}" stroke="#ff4d5e" stroke-dasharray="3 3"/>
+      <text x="${pl + 6}" y="${pt + 10}" style="fill:#3ddc97">precision</text><text x="${pl + 76}" y="${pt + 10}" style="fill:#7b78ff">recall</text><text x="${pl + 130}" y="${pt + 10}" style="fill:#ffb020">F1</text></svg>`;
+  }
+
+  function renderMetrics() {
+    const m = S.res.metrics, b = S.res.baseline;
+    const bank = S.scope === 'bank' ? S.res : S.other, cons = S.scope === 'bank' ? S.other : S.res;
+    const fpReduction = b.fp ? 1 - m.fp / b.fp : 0;
+    $('#tab-metrics').innerHTML = `
+      <h3>Detection quality <small style="text-transform:none;color:var(--dim)">· vs planted ground truth</small></h3>
+      <div class="kpis">
+        <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
+        <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
+        <div class="kpi ${m.fp > 5 ? 'bad' : ''}"><span>False positives</span><b>${m.fp}</b><small>${m.hubFP} on merchants / payroll · FPR ${pct(m.fpr)}</small></div>
+        <div class="kpi"><span>Rings detected</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}</small></div>
+      </div>
+      <div class="confusion">
+        <div><b style="color:var(--red)">${m.tp}</b><span>True positive</span></div>
+        <div><b style="color:var(--amber)">${m.fp}</b><span>False positive</span></div>
+        <div><b style="color:var(--violet)">${m.fn}</b><span>Missed</span></div>
+        <div><b>${m.tn}</b><span>True negative</span></div>
+      </div>
+
+      <h3>vs legacy volume rule</h3>
+      <table class="compare">
+        <tr><th></th><th>MuleScope</th><th>Volume rule</th></tr>
+        <tr><td>Precision</td><td class="us">${pct(m.precision)}</td><td class="them">${pct(b.precision)}</td></tr>
+        <tr><td>Recall</td><td class="us">${pct(m.recall)}</td><td class="them">${pct(b.recall)}</td></tr>
+        <tr><td>False positives</td><td class="us">${m.fp}</td><td class="them">${b.fp}</td></tr>
+        <tr><td>Merchants / payroll flagged</td><td class="us">${m.hubFP}</td><td class="them">${b.hubFP}</td></tr>
+      </table>
+      <div class="callout">The volume rule (≥25 counterparties or ≥₹5 L moved) raised <b>${b.fp}</b> false alarms, <b>${b.hubFP}</b> of them on legitimate merchants and payroll. MuleScope cuts false positives by <b>${pct(fpReduction)}</b> while catching ${(m.recall / Math.max(0.001, b.recall)).toFixed(1)}× more mules.</div>
+
+      <h3>Single bank vs consortium</h3>
+      <table class="compare">
+        <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
+        <tr><td>Recall</td><td class="them">${pct(bank.metrics.recall)}</td><td class="us">${pct(cons.metrics.recall)}</td></tr>
+        <tr><td>Precision</td><td>${pct(bank.metrics.precision)}</td><td class="us">${pct(cons.metrics.precision)}</td></tr>
+        <tr><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
+      </table>
+      <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>
+
+      <h3>Precision / recall by threshold</h3>
+      <div class="chart">${curveSvg(S.res.curve)}</div>
+    `;
+  }
+
+  function scoreStyle(sc) {
+    const c = sc >= S.th ? COLORS.red : sc >= S.th - 15 ? COLORS.amber : COLORS.slate;
+    return `background:${c}22;color:${sc >= S.th - 15 ? c : 'var(--muted)'};border:1px solid ${c}66`;
+  }
+
+  function renderClusters() {
+    const multi = S.res.clusters.filter((c) => c.size > 1);
+    const singles = S.res.clusters.filter((c) => c.size === 1);
+    $('#clCount').textContent = multi.length ? ` ${multi.length}` : '';
+    const card = (c) => `
+      <div class="card" data-cl="${c.id}">
+        <div class="top"><span class="name">${c.name} · ${c.typology}</span><span class="scorepill" style="${scoreStyle(c.maxScore)}">${c.maxScore}</span></div>
+        <div class="meta">${c.size} accounts · ${c.banks.length} bank${c.banks.length > 1 ? 's' : ''} · ${inrShort(c.value)} moved inside</div>
+        <div>${c.banks.map((b) => `<span class="chip">${b}</span>`).join('')}${c.truthRing ? `<span class="chip t">truth: ${c.truthRing} · ${Math.round(c.purity * 100)}% pure</span>` : '<span class="chip" style="color:var(--amber)">no planted ring</span>'}</div>
+      </div>`;
+    $('#tab-clusters').innerHTML = `
+      <h3>Mule clusters (${multi.length})</h3>
+      ${multi.map(card).join('') || '<p class="empty">No multi-account clusters at this threshold.</p>'}
+      <h3>Isolated alerts (${singles.length})</h3>
+      ${singles.map(card).join('') || '<p class="empty">None.</p>'}`;
+    $$('#tab-clusters .card').forEach((el) => {
+      el.onclick = () => {
+        const c = S.res.clusters.find((x) => x.id === el.dataset.cl);
+        $$('#tab-clusters .card').forEach((x) => x.classList.remove('on')); el.classList.add('on');
+        S.selected = c.members[0];
+        setFocus(c.members, `${c.name} · ${c.typology} · ${c.size} accounts across ${c.banks.length} banks`);
+      };
+    });
+  }
+
+  function clusterOf(id) { return S.res.clusters.find((c) => c.members.includes(id)); }
+
+  function renderAlerts() {
+    const rows = [...S.res.flagged].map((id) => S.res.scores.get(id)).sort((a, b) => b.score - a.score);
+    $('#alCount').textContent = rows.length ? ` ${rows.length}` : '';
+    $('#tab-alerts').innerHTML = `
+      <div class="row-actions"><span>${rows.length} accounts at score ≥ ${S.th}</span><button class="ghost small" id="csv">Export case file (CSV)</button></div>
+      <table class="alerts"><tr><th>Account</th><th>Bank</th><th>Score</th><th>Why</th></tr>
+      ${rows.map((s) => `<tr data-id="${s.id}"><td>${s.id}</td><td>${S.data.byId.get(s.id).bank}</td><td><span class="scorepill" style="${scoreStyle(s.score)}">${s.score}</span></td><td>${s.reasons.filter((r) => r.pts > 0).slice(0, 3).map((r) => r.code).join(' ')}</td></tr>`).join('')}
+      </table>`;
+    $$('#tab-alerts tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
+    $('#csv').onclick = () => exportCsv(rows);
+  }
+
+  function exportCsv(rows) {
+    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [['account', 'bank', 'score', 'cluster', 'typology', 'inflow_inr', 'outflow_inr', 'reasons'].join(',')];
+    for (const s of rows) {
+      const c = clusterOf(s.id);
+      lines.push([s.id, S.data.byId.get(s.id).bank, s.score, c ? c.name : '', c ? c.typology : '', Math.round(s.f.inAmt), Math.round(s.f.outAmt), esc(s.reasons.map((r) => `${r.code} ${E.REASONS[r.code].label} (${r.pts > 0 ? '+' : ''}${r.pts}): ${r.detail}`).join(' | '))].join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `mulescope-alerts-seed${S.seed}-th${S.th}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function renderInspector() {
+    const el = $('#tab-inspect');
+    if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
+    const id = S.selected, a = S.data.byId.get(id), s = S.res.scores.get(id), f = s.f;
+    const flagged = s.score >= S.th;
+    const col = flagged ? COLORS.red : s.score >= S.th - 15 ? COLORS.amber : COLORS.green;
+    const c = clusterOf(id);
+    const tx = S.data.txns.filter((x) => x.src === id || x.dst === id).sort((p, q) => p.t - q.t);
+    const big = tx.filter((x) => x.amt >= 3000);
+    const shown = (big.length >= 6 ? big : tx).slice(0, 16);
+    const label = (oid) => { const o = S.data.byId.get(oid); return o.system ? `<span style="color:var(--muted)">${o.name}</span>` : `<a data-go="${oid}">${oid}</a>`; };
+    el.innerHTML = `
+      <div class="insp-head">
+        <div><h2>${id}</h2><p>${E.BANK_BY_CODE[a.bank].name} · account age ${a.age} days</p>
+          ${c && c.size > 1 ? `<span class="chip r">${c.name} · ${c.typology}</span>` : ''}${f.hub ? '<span class="chip h">hub profile</span>' : ''}</div>
+        <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
+      </div>
+      <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
+      <h3>Why this score</h3>
+      ${s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>'}
+      <h3>Profile</h3>
+      <div class="stats">
+        <div><span>Inflow</span><b>${inrShort(f.inAmt)}</b></div>
+        <div><span>Outflow</span><b>${inrShort(f.outAmt)}</b></div>
+        <div><span>Forwarded</span><b>${f.inAmt ? Math.round(Math.min(1.2, f.passRatio) * 100) + '%' : '–'}</b></div>
+        <div><span>Median dwell</span><b>${f.medianDwell != null ? f.medianDwell.toFixed(1) + 'h' : '–'}</b></div>
+        <div><span>Payers / payees</span><b>${f.uniqIn} / ${f.uniqOut}</b></div>
+        <div><span>Cross-bank out</span><b>${Math.round(f.crossShare * 100)}%</b></div>
+      </div>
+      <h3>Money trail ${shown.length < tx.length ? `<small style="text-transform:none;color:var(--dim)">(${shown.length} of ${tx.length})</small>` : ''}</h3>
+      <div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>
+      <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
+    $$('#tab-inspect a[data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
+  }
+
+  function renderAbout() {
+    $('#tab-about').innerHTML = `<div class="about">
+      <h3>What this is</h3>
+      <p>Hackday 2.0 · <b>FIN06 Cross-Bank Mule Network Detection</b>. A synthetic 30-day ledger across six fictional banks, with legitimate hubs and planted mule rings, scored by an explainable graph engine that runs entirely in your browser.</p>
+      <h3>Planted typologies</h3>
+      <ul><li><b>Collector fan-out</b>: scam victims pay new accounts that split and forward within hours, then cash out.</li>
+      <li><b>Cross-bank layering</b>: a compromised account pushes funds through 4–6 banks, losing a small cut per hop.</li>
+      <li><b>Round-tripping</b>: a fake invoice cycles through 3–5 accounts and returns.</li>
+      <li><b>Structuring / smurfing</b>: cash deposits of ₹45,000–₹49,999 funnelled to one aggregator.</li>
+      <li>Some mules are rented accounts with salary and normal spending; some rings wait longer between hops.</li></ul>
+      <h3>Hard negatives</h3>
+      <p>Merchants with daily settlement, payroll, billers, salary sweeps to own accounts, migrant remittances, chit-fund organisers, cash-heavy vendors, landlords collecting rent near ₹50,000 and brand-new student accounts.</p>
+      <h3>Reason codes</h3>
+      <ul>${Object.entries(E.REASONS).map(([k, r]) => `<li><code>${k}</code> <b>${r.label}</b>: ${r.desc}</li>`).join('')}</ul>
+      <h3>Honest evaluation</h3>
+      <p>Weights were tuned on one seed and tested on 20 unseen seeds (threshold 50): precision <b>95.2%</b>, recall <b>85.6%</b>, ~3 false positives among ~615 accounts, 99% of planted rings found. A single bank alone reaches only <b>53.7%</b> recall.</p>
+      <h3>Privacy</h3>
+      <p>In a real consortium each bank would share salted, keyed hashes of account IDs plus transfer amounts and times, never names or KYC. The graph join happens on tokens.</p>
+      <p style="color:var(--dim)">All data is synthetic. No real accounts, people or banks.</p></div>`;
+  }
+
+  function renderAll() {
+    renderStrip(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
+  }
+
+  // ---------- controls ----------
+  $('#th').oninput = (e) => {
+    S.th = +e.target.value; $('#thVal').textContent = S.th;
+    rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
+  };
+  $$('#scopeSeg button').forEach((b) => (b.onclick = () => {
+    $$('#scopeSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    S.scope = b.dataset.scope; rescore(); renderAll(); relayout();
+    toast(S.scope === 'bank'
+      ? `<b>Single-bank view.</b> Each bank sees only its own book. Recall drops to ${pct(S.res.metrics.recall)} and rings fall apart.`
+      : `<b>Consortium view.</b> Banks join the graph on pseudonymous tokens. Recall ${pct(S.res.metrics.recall)}, rings mapped end to end.`);
+  }));
+  $$('#viewSeg button').forEach((b) => (b.onclick = () => {
+    $$('#viewSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    S.view = b.dataset.view; renderLegend();
+  }));
+  $('#regen').onclick = () => { const s = Math.floor(Math.random() * 9000) + 1000; $('#seed').value = s; load(s); };
+  $('#seed').onchange = (e) => load(+e.target.value || 2029);
+  $('#inject').onclick = () => {
+    const type = RING_TYPES[S.injectCount++ % RING_TYPES.length];
+    const ringId = E.injectRing(S.data, type, S.seed * 31 + S.injectCount);
+    rescore(); buildGraph(false);
+    const ring = S.data.rings.find((r) => r.id === ringId);
+    const caught = ring.members.filter((m) => S.res.flagged.has(m));
+    const banks = new Set(ring.members.map((m) => S.data.byId.get(m).bank));
+    const now = performance.now();
+    ring.members.forEach((m) => S.pulse.set(m, now));
+    renderAll();
+    const cl = caught.length ? clusterOf(caught[0]) : null;
+    toast(`<b>New ${type} ring planted (${ringId}).</b><br>${ring.members.length} accounts across ${banks.size} banks. Caught <b>${caught.length}/${ring.members.length}</b> in ${S.lastMs.toFixed(0)} ms${cl && cl.size > 1 ? ` as cluster ${cl.name}` : ''}.`, 6500);
+    setTimeout(() => {
+      const ids = new Set(ring.members);
+      for (const m of ring.members) for (const nb of adj.get(m) || []) if (S.res.flagged.has(nb)) ids.add(nb);
+      S.selected = caught[0] || ring.members[0];
+      setFocus([...ids], `Injected ${type} ring ${ringId}: ${caught.length}/${ring.members.length} caught`);
+      renderInspector();
+    }, 900);
+  };
+
+  let toastTimer;
+  function toast(html, ms = 4500) {
+    const t = $('#toast');
+    t.innerHTML = html; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  load(S.seed);
+  requestAnimationFrame(draw);
+})();

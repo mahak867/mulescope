@@ -1007,6 +1007,14 @@
         <div class="callout">We attacked our own detector: mules split payments, wait longer between hops, mix in normal spending, and do all of it at once. Rules and the standard model break under slow and combined tactics. A <b>hardened GraphSAGE</b>, trained on evasive mules from separate training datasets, keeps recall at ${pct(lv.hardened.recall)} with precision ${pct(lv.hardened.precision)}. Tested on ${rt.nSeeds} unseen datasets.</div>
         ${window.MuleRedteam.toHTML(rt)}`);
     }
+    const xt = S.ext && S.ext.external_trained;
+    if (xt && window.MuleExternal) {
+      const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model));
+      const ut = xt.tests.unseenTypology.rows[0];
+      out += box('external', 'External benchmark: IBM AMLSim', `F1 ${pct(ens.f1)} vs ${pct(leg.f1)} legacy`, `
+        <div class="callout">Our rules are tuned to Indian mule patterns, so on IBM's public AMLSim data they score F1 0% untrained. Retrained on IBM's own graphs, the same pipeline (gradient-boosted trees + GraphSAGE) reaches <b>F1 ${pct(ens.f1)}</b> with precision ${pct(ens.precision)} in 5-fold cross-validation, against ${pct(leg.f1)} for the volume rule. Trained only on cycle laundering, it still catches an unseen fan-in pattern at <b>F1 ${pct(ut.f1)}</b>. The lesson: calibrate per bank on its own labels.</div>
+        ${window.MuleExternal.trainedHTML(xt, S.ext.external)}`);
+    }
     return out;
   }
   function openAppeal(id) {
@@ -1354,7 +1362,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   $('#regen').onclick = () => { const s = Math.floor(Math.random() * 9000) + 1000; $('#seed').value = s; load(s); };
   $('#seed').onchange = (e) => load(+e.target.value || 2029);
   $('#inject').onclick = () => {

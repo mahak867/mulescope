@@ -278,3 +278,14 @@ code { font-family: var(--mono); }
 .sarbtn { font: 600 10px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 5px 9px; border-radius: 2px; border: 1px solid rgba(255, 176, 32, 0.55); background: rgba(255, 176, 32, 0.08); color: #ffd58a; cursor: pointer; }
 .sarbtn:hover { background: rgba(255, 176, 32, 0.18); }
 .card .sarbtn { margin: 6px 0 0 4px; padding: 2px 8px; }
+
+/* bank-view privacy proof */
+.toggle.wide { width: 100%; text-align: left; }
+.toggle.on { border-color: rgba(177, 140, 255, 0.7); color: #d9c8ff; background: rgba(177, 140, 255, 0.1); }
+.toggle.on::before { content: '● '; color: #b18cff; }
+.tag.bvtag { border-color: rgba(177, 140, 255, 0.55); color: #d9c8ff; }
+.tag.bvtag b { color: #fff; }
+.proof { margin: 10px 0 6px; padding: 8px 10px; border: 1px solid rgba(177, 140, 255, 0.35); border-radius: 3px; background: rgba(177, 140, 255, 0.05); }
+.proof span { display: block; font: 500 9.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: #b18cff; margin-bottom: 4px; }
+.proof code { display: block; font: 500 11px var(--mono); color: #e6dcff; word-break: break-all; }
+.proof small { display: block; color: var(--dim); font-size: 10.5px; margin-top: 4px; line-height: 1.4; }

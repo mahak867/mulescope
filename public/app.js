@@ -17,7 +17,7 @@
   const S = {
     seed: 2029, th: 50, scope: 'consortium', view: 'risk', model: 'gnn', models: null,
     data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
-    pulse: new Map(), injectCount: 0, motion: !reduceMotion, magnet: !reduceMotion, hover: null,
+    pulse: new Map(), injectCount: 0, motion: !reduceMotion, magnet: !reduceMotion, hover: null, bankView: null, bv: null,
   };
 
   // ---------- data / scoring ----------
@@ -122,13 +122,13 @@
   // ---------- renderer: recessed micro-nodes, cluster halos, flow pulses ----------
   let dash = 0, pulseEdges = [], pulseKey = '';
   function pickPulseEdges() {
-    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model;
+    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model + '|' + (S.bankView || '');
     if (key === pulseKey) return pulseEdges;
     pulseKey = key;
     const flagged = S.res.flagged, bankScope = S.scope === 'bank';
     const cand = [];
     for (const l of links) {
-      if (bankScope && l.cross) continue;
+      if (cutLink(l)) continue;
       const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
       const fast = l.amt / l.n >= 10000;
       if (!(risky || (fast && l.cross))) continue;
@@ -138,6 +138,9 @@
     pulseEdges = cand.slice(0, 420);
     return pulseEdges;
   }
+  // privacy proof: what one bank sees on its own (other banks' accounts masked, links into them severed)
+  const masked = (n) => S.bv && !S.bv.visibleIds.has(n.id);
+  function cutLink(l) { return (S.scope === 'bank' && l.cross) || (S.bv && (masked(l.source) || masked(l.target))); }
   function drawR(n, isF) { return isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42; }
 
   // magnetic cursor: purely visual per-node offsets (mx, my) on a damped spring; base layout positions are never changed
@@ -169,7 +172,7 @@
   }
   function findRendered(x, y, rad) {
     let best = null, bd = rad * rad;
-    for (const n of nodes) { const dx = n.x + (n.mx || 0) - x, dy = n.y + (n.my || 0) - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
+    for (const n of nodes) { if (masked(n)) continue; const dx = n.x + (n.mx || 0) - x, dy = n.y + (n.my || 0) - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
     return best;
   }
   function draw() {
@@ -193,7 +196,7 @@
     // hairline background edges
     ctx.beginPath();
     for (const l of links) {
-      if (bankScope && l.cross) continue;
+      if (cutLink(l)) continue;
       if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
       if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
       ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -203,9 +206,12 @@
     ctx.stroke();
 
     // cross-bank edges a single bank cannot see: ghost dashes
-    if (bankScope) {
+    if (bankScope || S.bv) {
       ctx.beginPath();
-      for (const l of links) if (l.cross && flagged.has(l.source.id) && flagged.has(l.target.id)) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+      for (const l of links) {
+        const sev = S.bv ? (masked(l.source) !== masked(l.target)) && (flagged.has(l.source.id) || flagged.has(l.target.id)) : l.cross && flagged.has(l.source.id) && flagged.has(l.target.id);
+        if (sev) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+      }
       ctx.setLineDash([3 / k, 5 / k]);
       ctx.strokeStyle = 'rgba(177,140,255,0.25)';
       ctx.lineWidth = 0.7 / k; ctx.stroke(); ctx.setLineDash([]);
@@ -214,7 +220,7 @@
     // risky edges (between two alerts)
     ctx.beginPath();
     for (const l of links) {
-      if (bankScope && l.cross) continue;
+      if (cutLink(l)) continue;
       if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
       if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
       ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -226,7 +232,7 @@
     if (focus) {
       for (const l of links) {
         if (!(focus.has(l.source.id) && focus.has(l.target.id))) continue;
-        if (bankScope && l.cross) continue;
+        if (cutLink(l)) continue;
         const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
         const srcIsSource = l.dirs.has(l.source.id);
         const a = srcIsSource ? l.source : l.target, b = srcIsSource ? l.target : l.source;
@@ -272,6 +278,7 @@
         const t = now / 1000, fade = age > 11 ? (14 - age) / 3 : 1;
         ctx.beginPath();
         for (const l of S.trail.links) {
+          if (cutLink(l)) continue;
           const fwd = l.dirs.has(l.source.id);
           const a = fwd ? l.source : l.target, b = fwd ? l.target : l.source;
           for (let j = 0; j < 2; j++) {
@@ -292,7 +299,7 @@
       ctx.beginPath();
       const hot = [];
       for (const l of links) {
-        if (bankScope && l.cross) continue;
+        if (cutLink(l)) continue;
         if (!active(l)) continue;
         if (flagged.has(l.source.id) && flagged.has(l.target.id)) hot.push(l);
         else { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
@@ -305,6 +312,10 @@
 
     // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts
     for (const n of nodes) {
+      if (masked(n)) {
+        ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
+        ctx.strokeStyle = '#5b6578'; ctx.lineWidth = 0.5 / k; ctx.stroke(); continue;
+      }
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const dim = focus && !focus.has(n.id);
@@ -350,8 +361,8 @@
     const halos = [];
     for (const c of S.res.clusters) {
       if (c.size < 2) continue;
-      const pts = c.members.map((id) => nodeById.get(id)).filter(Boolean);
-      if (!pts.length) continue;
+      const pts = c.members.map((id) => nodeById.get(id)).filter((q) => q && !masked(q));
+      if (pts.length < (S.bv ? 2 : 1)) continue;
       let cx = 0, cy = 0;
       for (const q of pts) { cx += q.x; cy += q.y; }
       cx /= pts.length; cy /= pts.length;
@@ -371,6 +382,7 @@
     ctx.font = `${10 / k}px IBM Plex Mono, monospace`;
     ctx.textBaseline = 'middle';
     for (const n of nodes) {
+      if (masked(n)) continue;
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const show = S.selected === n.id || (focus && focus.has(n.id) && (isF || k > 1.3)) || (!focus && k > 2.2 && isF) || (!focus && k > 1.4 && s.f.hub && n.r > 6.5);
@@ -629,9 +641,22 @@
     $$('#stream .srow').forEach((el) => (el.onclick = () => selectAccount(el.dataset.id)));
   }
 
+  function computeBankView() {
+    S.bv = S.bankView && window.MulePrivacy ? window.MulePrivacy.bankView(S.data, S.bankView) : null;
+    if (!S.bv) return;
+    const real = S.data.accounts.filter((a) => !a.system);
+    const mules = real.filter((a) => a.label);
+    S.bv.accts = real.filter((a) => S.bv.visibleIds.has(a.id)).length;
+    S.bv.total = real.length;
+    S.bv.mulesSeen = mules.filter((a) => S.bv.visibleIds.has(a.id)).length;
+    S.bv.mules = mules.length;
+    pulseKey = '';
+  }
   function renderGraphInfo() {
     const multi = S.res.clusters.filter((c) => c.size > 1).length;
-    $('#graphInfo').innerHTML = `<span class="tag">Force-directed · <b>${nodes.length}</b> accounts · <b>${links.length}</b> links</span><span class="tag">Clusters <b>${multi}</b></span><span class="tag">Zoom <b id="zoomPct">${Math.round(transform.k * 100)}%</b></span>`;
+    const bv = S.bv, rv = S.ringVis || { bank: 0, cons: 0 };
+    const bvTag = bv ? `<span class="tag bvtag">Viewing as ${E.BANK_BY_CODE[S.bankView].name}: <b>${bv.accts}</b>/${bv.total} accounts · <b>${bv.mulesSeen}</b>/${bv.mules} mules in its book · <b>${bv.severedEdges.toLocaleString('en-IN')}</b> transfers severed · ring visibility <b>${pct(rv.bank)}</b> vs <b>${pct(rv.cons)}</b> shared</span>` : '';
+    $('#graphInfo').innerHTML = `<span class="tag">Force-directed · <b>${nodes.length}</b> accounts · <b>${links.length}</b> links</span><span class="tag">Clusters <b>${multi}</b></span><span class="tag">Zoom <b id="zoomPct">${Math.round(transform.k * 100)}%</b></span>${bvTag}`;
   }
 
   function renderLegend() {
@@ -639,7 +664,8 @@
       ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
       : [[COLORS.red, 'True positive (planted mule caught)'], [COLORS.amber, 'False positive'], [COLORS.violet, 'Missed mule'], [COLORS.slate, 'True negative'], ['ring', 'Legit hub profile']];
     let html = rows.map(([c, t]) => `<div><i class="${c === 'ring' ? 'ring' : ''}" style="${c === 'ring' ? '' : 'background:' + c}"></i>${t}</div>`).join('');
-    if (S.scope === 'bank') html += `<div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Cross-bank link a single bank cannot see</div>`;
+    if (S.bv) html += `<div><i style="background:transparent;border:1px solid #5b6578"></i>Account at another bank (masked)</div><div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Transfer into another bank (severed)</div>`;
+    else if (S.scope === 'bank') html += `<div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Cross-bank link a single bank cannot see</div>`;
     $('#legend').innerHTML = html;
   }
 
@@ -686,7 +712,7 @@
         <tr><td>Merchants / payroll flagged</td><td class="us">${m.hubFP}</td><td class="them">${b.hubFP}</td></tr>
       </table>
       <div class="callout">The volume rule (≥25 counterparties or ≥₹5 L moved) raised <b>${b.fp}</b> false alarms, <b>${b.hubFP}</b> of them on legitimate merchants and payroll. MuleScope cuts false positives by <b>${pct(fpReduction)}</b> while catching ${(m.recall / Math.max(0.001, b.recall)).toFixed(1)}× more mules.</div>`)}
-      ${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
+      ${(S.ringVis = { bank: bank.metrics.ringMapping, cons: cons.metrics.ringMapping }, '')}${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
       <table class="compare">
         <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
         <tr><td>Recall</td><td class="them">${pct(bank.metrics.recall)}</td><td class="us">${pct(cons.metrics.recall)}</td></tr>
@@ -854,6 +880,7 @@
         <div><span>Cross-bank out</span><b>${Math.round(f.crossShare * 100)}%</b></div>
       </div>`)}
       ${box('i-trail', 'Money trail', shown.length < tx.length ? `${shown.length} of ${tx.length}` : `${tx.length} transfers`, `<div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>`)}
+      ${window.MulePrivacy ? (() => { const pf = window.MulePrivacy.proof(a); return `<div class="proof"><span>Token hash proof</span><code>${pf.line}</code><small>Only the hash and token ${pf.token} leave ${E.BANK_BY_CODE[a.bank].name}. No name, phone, PAN or account number crosses a bank boundary.</small></div>`; })() : ''}
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
     $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
@@ -933,7 +960,7 @@
   }
 
   function renderAll() {
-    renderStrip(); renderStream(); renderGraphInfo(); renderTools(); tlCompute(); tlDraw(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
+    computeBankView(); renderStrip(); renderStream(); renderMetrics(); renderGraphInfo(); renderTools(); tlCompute(); tlDraw(); renderLegend(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
   }
 
   // ---------- controls ----------
@@ -948,6 +975,14 @@
       ? `<b>Single-bank view.</b> Each bank sees only its own book. Recall drops to ${pct(S.res.metrics.recall)} and rings fall apart.`
       : `<b>Consortium view.</b> Banks join the graph on pseudonymous tokens. Recall ${pct(S.res.metrics.recall)}, rings mapped end to end.`);
   }));
+  $('#bankViewBtn').onclick = () => {
+    if (!window.MulePrivacy) return;
+    S.bankView = S.bankView ? null : 'AST';
+    $('#bankViewBtn').classList.toggle('on', !!S.bankView);
+    $('#bankViewBtn').setAttribute('aria-pressed', !!S.bankView);
+    renderAll();
+    if (S.bv) toast(`<div class="tline">Bank A view · ${E.BANK_BY_CODE[S.bankView].name}</div>Other banks' accounts are masked and <b>${S.bv.severedEdges.toLocaleString('en-IN')}</b> transfers into them are cut. On its own, a bank maps <b>${pct(S.ringVis.bank)}</b> of ring members together; sharing pseudonymous tokens maps <b>${pct(S.ringVis.cons)}</b>.`, 7000);
+  };
   $$('#modelSeg button').forEach((b) => (b.onclick = () => {
     if (!S.models && b.dataset.model === 'gnn') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
     $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x === b));

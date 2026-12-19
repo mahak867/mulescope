@@ -59,7 +59,7 @@ input { font: inherit; color: inherit; }
 .legend i.ring { background: transparent; border: 2px solid var(--teal); }
 .hint { position: absolute; right: 14px; bottom: 14px; color: var(--dim); font-size: 11px; }
 .focusbar[hidden] { display: none; }
-.focusbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(21, 24, 38, 0.95); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
+.focusbar { position: absolute; top: 14px; left: 14px; background: rgba(21, 24, 38, 0.95); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
 .toast { position: absolute; top: 14px; right: 14px; max-width: 360px; background: rgba(21, 24, 38, 0.96); border: 1px solid var(--red); border-radius: 10px; padding: 12px 14px; opacity: 0; transform: translateY(-8px); transition: all 0.35s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
 .toast b { color: var(--red); }
@@ -137,7 +137,7 @@ table.alerts tr:hover td { background: rgba(83, 80, 209, 0.1); }
 .stats span { font-size: 10px; color: var(--muted); text-transform: uppercase; display: block; }
 .stats b { font-size: 13px; }
 .trail { font-size: 12px; }
-.trail div { display: grid; grid-template-columns: 58px 16px 1fr auto; gap: 6px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.trail div { display: grid; grid-template-columns: 74px 16px 1fr auto; gap: 6px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .trail .in { color: var(--green); }
 .trail .out { color: var(--amber); }
 .trail a { color: var(--accent2); cursor: pointer; text-decoration: none; }

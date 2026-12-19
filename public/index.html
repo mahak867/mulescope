@@ -6,70 +6,90 @@
 <title>MuleScope · Cross-Bank Mule Network Detection</title>
 <meta name="description" content="Explainable cross-bank money-mule network detection on a synthetic multi-bank transaction graph." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%235350D1'/><circle cx='16' cy='16' r='5' fill='%23ff4d5e'/></svg>" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%234cc2e6' stroke-width='2'/><circle cx='16' cy='16' r='4' fill='%23ff4d5e'/></svg>" />
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <div class="logo"><span></span></div>
-    <div>
-      <h1>MuleScope</h1>
-      <p>Cross-bank mule network detection</p>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 16h22M16 3c-4 4-4 22 0 26M16 3c4 4 4 22 0 26" fill="none" stroke="currentColor" stroke-width="1" opacity=".55"/><circle cx="16" cy="16" r="3.2" fill="#ff4d5e"/></svg>
+      <h1>MuleScope <span>// Cross-bank mule network intelligence</span></h1>
     </div>
-  </div>
-  <div class="controls">
-    <div class="seg" id="scopeSeg" title="Who can see the graph">
-      <button data-scope="bank">Single bank</button>
-      <button data-scope="consortium" class="on">Consortium</button>
-    </div>
-    <div class="seg" id="modelSeg" title="Scoring model">
-      <button data-model="rules">Rules</button>
-      <button data-model="gnn" class="on">Rules + GNN</button>
-    </div>
-    <div class="seg" id="viewSeg" title="Colour nodes by">
-      <button data-view="risk" class="on">Risk</button>
-      <button data-view="outcome">vs truth</button>
-    </div>
-    <label class="slider">Threshold <b id="thVal">50</b>
-      <input id="th" type="range" min="10" max="90" step="1" value="50" />
-    </label>
-    <label class="seed">Seed <input id="seed" type="number" value="2029" /></label>
-    <button id="regen" class="ghost">New dataset</button>
-    <button id="inject" class="primary">⚡ Inject mule ring</button>
-  </div>
-</header>
+    <div class="status"><i class="live"></i><span id="statusText">Scoring in browser</span></div>
+  </header>
 
-<section class="strip" id="strip"></section>
+  <section class="ticker" id="ticker" aria-label="Live telemetry"><div class="ticker-track" id="tickerTrack"></div></section>
 
-<main class="layout">
-  <section class="stage">
-    <canvas id="graph"></canvas>
-    <div class="legend" id="legend"></div>
-    <div class="hint" id="hint">Scroll to zoom · drag to pan · click an account</div>
-    <div class="toast" id="toast"></div>
-    <div class="focusbar" id="focusbar" hidden>
-      <span id="focusLabel"></span>
-      <button id="clearFocus" class="ghost small">Show all</button>
-    </div>
-  </section>
+  <main class="layout">
+    <aside class="rail">
+      <details class="sec" open>
+        <summary>View</summary>
+        <div class="field"><label>Visibility</label>
+          <div class="seg" id="scopeSeg" title="Who can see the graph">
+            <button data-scope="bank">Single bank</button>
+            <button data-scope="consortium" class="on">Consortium</button>
+          </div></div>
+        <div class="field"><label>Scoring</label>
+          <div class="seg" id="modelSeg" title="Scoring model">
+            <button data-model="rules">Rules</button>
+            <button data-model="gnn" class="on">Rules + GNN</button>
+          </div></div>
+        <div class="field"><label>Colour nodes by</label>
+          <div class="seg" id="viewSeg" title="Colour nodes by">
+            <button data-view="risk" class="on">Risk</button>
+            <button data-view="outcome">vs truth</button>
+          </div></div>
+      </details>
+      <details class="sec" open>
+        <summary>Risk threshold <b id="thVal" class="num">50</b></summary>
+        <input id="th" type="range" min="10" max="90" step="1" value="50" aria-label="Risk threshold" />
+        <div class="scale"><span>10</span><span>50</span><span>90</span></div>
+      </details>
+      <details class="sec" open>
+        <summary>Dataset</summary>
+        <div class="field row"><label for="seed">Seed</label><input id="seed" type="number" value="2029" /><button id="regen" class="ghost">New dataset</button></div>
+        <button id="inject" class="primary wide">Inject mule ring</button>
+      </details>
+      <section class="sec stream">
+        <div class="sec-h"><span>Alert stream</span><b id="streamCount" class="num"></b></div>
+        <div id="stream" class="stream-list"></div>
+      </section>
+    </aside>
 
-  <aside class="side">
-    <nav class="tabs">
-      <button data-tab="metrics" class="on">Metrics</button>
-      <button data-tab="clusters">Clusters <i id="clCount"></i></button>
-      <button data-tab="alerts">Alerts <i id="alCount"></i></button>
-      <button data-tab="inspect">Inspector</button>
-      <button data-tab="about">How</button>
-    </nav>
-    <div class="panel on" id="tab-metrics"></div>
-    <div class="panel" id="tab-clusters"></div>
-    <div class="panel" id="tab-alerts"></div>
-    <div class="panel" id="tab-inspect"><p class="empty">Click any account on the graph, or a row in Alerts.</p></div>
-    <div class="panel" id="tab-about"></div>
-  </aside>
-</main>
+    <section class="center">
+      <section class="stage">
+        <canvas id="graph"></canvas>
+        <div class="overlay tl" id="graphInfo"></div>
+        <div class="overlay tr" id="graphTools"></div>
+        <div class="legend" id="legend"></div>
+        <div class="hint" id="hint">Scroll to zoom · drag to pan · click an account</div>
+        <div class="toast" id="toast"></div>
+        <div class="tip" id="tip" hidden></div>
+        <div class="focusbar" id="focusbar" hidden>
+          <span id="focusLabel"></span>
+          <button id="clearFocus" class="ghost small">Show all</button>
+        </div>
+      </section>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs">
+        <button data-tab="metrics" class="on">Metrics</button>
+        <button data-tab="clusters">Clusters <i id="clCount"></i></button>
+        <button data-tab="alerts">Alerts <i id="alCount"></i></button>
+        <button data-tab="inspect">Inspector</button>
+        <button data-tab="about">How</button>
+      </nav>
+      <div class="panel on" id="tab-metrics"></div>
+      <div class="panel" id="tab-clusters"></div>
+      <div class="panel" id="tab-alerts"></div>
+      <div class="panel" id="tab-inspect"><p class="empty">Click any account on the graph, or a row in Alerts.</p></div>
+      <div class="panel" id="tab-about"></div>
+    </aside>
+  </main>
+</div>
 
 <script src="vendor/d3.min.js"></script>
 <script src="engine.js"></script>

@@ -165,6 +165,37 @@
     return OR.on ? r * (n.ps || 1) : r; // orbit: perspective scale, back hemisphere slightly smaller
   }
   const zs = () => (transform.k > 1 ? Math.pow(transform.k, -0.6) : 1); // same damping for halo padding
+  // edge endpoints: every drawn edge stops at the rim of a visible node, with an arrowhead on the receiving side
+  const endR = (n) => Math.max(drawR(n, S.res.flagged.has(n.id)), 2.2 * zs());
+  function rimSeg(a, b, gap) {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    const ra = endR(a) + gap, rb = endR(b) + gap;
+    if (!(d > ra + rb)) return null;
+    const ux = dx / d, uy = dy / d;
+    return { x0: a.x + ux * ra, y0: a.y + uy * ra, x1: b.x - ux * rb, y1: b.y - uy * rb, ux, uy };
+  }
+  function arrowHead(x, y, ux, uy, sz) {
+    const w = sz * 0.55;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - ux * sz - uy * w, y - uy * sz + ux * w);
+    ctx.lineTo(x - ux * sz + uy * w, y - uy * sz - ux * w);
+    ctx.closePath();
+  }
+  // one edge with clean ends: line trimmed to both rims, arrowheads where money arrives
+  function flowEdge(l, stroke, width, dashed) {
+    const fwd = l.dirs.has(l.source.id), both = l.dirs.size > 1;
+    const a = fwd ? l.source : l.target, b = fwd ? l.target : l.source;
+    const g = rimSeg(a, b, 0.8 * zs());
+    if (!g) return;
+    const k = transform.k, sz = Math.min(7, 3.6 + width * k) * zs();
+    ctx.beginPath(); ctx.moveTo(g.x0, g.y0); ctx.lineTo(g.x1 - g.ux * sz * 0.6, g.y1 - g.uy * sz * 0.6);
+    if (dashed) { ctx.setLineDash([4 / k, 4 / k]); ctx.lineDashOffset = -dash / k; }
+    ctx.strokeStyle = stroke; ctx.lineWidth = width / k; ctx.stroke();
+    if (dashed) ctx.setLineDash([]);
+    ctx.beginPath(); arrowHead(g.x1, g.y1, g.ux, g.uy, sz);
+    if (both) arrowHead(g.x0, g.y0, -g.ux, -g.uy, sz);
+    ctx.fillStyle = stroke; ctx.fill();
+  }
 
   // magnetic cursor: purely visual per-node offsets (mx, my) on a damped spring; base layout positions are never changed
   const MAG = { sx: 0, sy: 0, on: false, R: 140, MAX: 20 };
@@ -358,28 +389,36 @@
         if (cutLink(l) || lvHide(l)) continue;
         if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
         if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
-        ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
+        const g = rimSeg(l.source, l.target, 0.5 * zs());
+        if (g) { ctx.moveTo(g.x0, g.y0); ctx.lineTo(g.x1, g.y1); }
       }
       ctx.strokeStyle = focus ? 'rgba(255,77,94,0.12)' : 'rgba(255,77,94,0.32)';
       ctx.lineWidth = 0.8 / k; ctx.stroke();
     });
 
     // focused edges: moving dashes in the direction of money
+    // hovering one account inside the focus set fades the edges that do not touch it
+    const hv = S.hover;
     if (focus) {
+      const hvIn = hv && focus.has(hv);
       for (const l of links) {
         if (!(focus.has(l.source.id) && focus.has(l.target.id))) continue;
         if (cutLink(l)) continue;
         const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
-        const srcIsSource = l.dirs.has(l.source.id);
-        const a = srcIsSource ? l.source : l.target, b = srcIsSource ? l.target : l.source;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-        ctx.setLineDash([4 / k, 4 / k]);
-        ctx.lineDashOffset = -dash / k;
-        ctx.strokeStyle = risky ? 'rgba(255,77,94,0.9)' : 'rgba(76,194,230,0.55)';
-        ctx.lineWidth = Math.min(2.6, 0.7 + Math.log10(l.amt) / 3.5) / k;
-        ctx.stroke();
+        const touch = hvIn && (l.source.id === hv || l.target.id === hv);
+        ctx.globalAlpha = hvIn && !touch ? 0.18 : 1;
+        const col = risky ? 'rgba(255,77,94,0.9)' : touch ? 'rgba(120,214,240,0.95)' : 'rgba(76,194,230,0.6)';
+        flowEdge(l, col, Math.min(2.6, 0.7 + Math.log10(l.amt) / 3.5) + (touch ? 0.4 : 0), true);
       }
-      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    } else if (hv) {
+      // no focus: hovering an account lights its own edges, ends on each counterparty's rim
+      for (const l of links) {
+        if (l.source.id !== hv && l.target.id !== hv) continue;
+        if (cutLink(l) || lvHide(l)) continue;
+        const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
+        flowEdge(l, risky ? 'rgba(255,90,105,0.9)' : 'rgba(110,205,235,0.75)', 0.9, false);
+      }
     }
 
     // flow pulses: particles travel sender → receiver on high-velocity cross-bank and alert-to-alert edges
@@ -446,7 +485,12 @@
       ctx.strokeStyle = 'rgba(255,90,105,1)'; ctx.lineWidth = 1.8 / k; ctx.stroke();
     }
 
-    // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts
+    // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts, rings on edge endpoints
+    let hvNb = null;
+    if (!focus && hv) {
+      hvNb = new Set();
+      for (const l of links) { if (l.source.id === hv) hvNb.add(l.target.id); else if (l.target.id === hv) hvNb.add(l.source.id); }
+    }
     for (const n of (OR.on ? OR.order : nodes)) {
       if (masked(n)) {
         ctx.globalAlpha = OR.on ? 0.16 * (n.pa || 1) : 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
@@ -456,8 +500,9 @@
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const dim = focus && !focus.has(n.id);
-      const r = drawR(n, isF);
-      ctx.globalAlpha = dim ? 0.1 : isF ? 1 : 0.75;
+      const end = !isF && ((focus && focus.has(n.id)) || (!focus && hvNb && hvNb.has(n.id)));
+      const r = end ? endR(n) : drawR(n, isF);
+      ctx.globalAlpha = dim ? 0.1 : isF || end ? 1 : 0.75;
       if (OR.on) ctx.globalAlpha *= n.pa || 1;
       if (isF && !dim) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.2 * zs(), 0, Math.PI * 2);
@@ -465,6 +510,12 @@
         ctx.lineWidth = 0.6 / k; ctx.strokeStyle = 'rgba(255,110,120,0.55)'; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      if (end) {
+        // endpoint cap: dark core with a ring in the account's colour, so every edge visibly lands somewhere
+        ctx.fillStyle = '#0d131b'; ctx.fill();
+        ctx.lineWidth = 1.2 / k; ctx.strokeStyle = nodeColor(n); ctx.stroke();
+        ctx.beginPath(); ctx.arc(n.x, n.y, r * 0.42, 0, Math.PI * 2);
+      }
       ctx.fillStyle = nodeColor(n); ctx.fill();
       if (s.f.hub) { ctx.lineWidth = 1 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
       if (S.hover === n.id && !isF) { ctx.lineWidth = 1 / k; ctx.strokeStyle = 'rgba(217,222,232,0.8)'; ctx.stroke(); }

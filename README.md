@@ -8,6 +8,8 @@ Everything runs in the browser. No backend, no API keys, no real data.
 
 **Live demo:** https://mulescope-psi.vercel.app (no sign-in; works on desktop and phone). Guided 90-second tour: https://mulescope-psi.vercel.app/?tour=1
 
+**Demo video (95 s):** https://drive.google.com/file/d/1Wcz_pWtfIfzPfWWcQK9iPz-mlU5U7Xpt/view
+
 **Try this in 60 seconds:** press **Inject mule ring** (a new ring is planted and caught live), set **Red team** to **L4 All combined** and switch **Scoring** to **Hardened**, then press **View what Bank A sees** to compare one bank against the consortium. In the **Inspector** tab, open **Decision audit log** and press **Verify chain**, then **Tamper test**.
 
 ## Results (threshold 50, 20 unseen datasets)

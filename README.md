@@ -6,6 +6,10 @@ MuleScope finds money-mule networks that hide across several banks. It builds a 
 
 Everything runs in the browser. No backend, no API keys, no real data.
 
+![MuleScope overview](docs/img/overview.png)
+
+Pitch deck: [docs/MuleScope_FIN06_Hackday2.pptx](docs/MuleScope_FIN06_Hackday2.pptx)
+
 ## Results (threshold 50, 20 unseen seeds)
 
 | | MuleScope | Legacy volume rule | One bank alone |

@@ -56,6 +56,19 @@ Honest reading: supervised models score near-perfectly on held-out synthetic gra
 | Innocent accounts alerted during the replay, per dataset | **2.8** | 151 |
 
 On the rings both flag, MuleScope alerts a median 126 hours earlier, and ₹2.09 crore less (₹10.5 lakh per dataset) leaves before the first alert. The GraphSAGE blend is not used for streaming: it was trained on complete 30-day graphs and over-alerts on accounts with little history in early windows (551 innocent accounts alerted during the seed 2029 replay, against 3 for the rules). Results are in `public/model/cashout.json`; `public/cashout.js` renders them.
+### Red team: mules that adapt (seeds 101–120)
+
+`public/redteam.js` rewrites only the planted rings (normal accounts, their transactions and every label stay as generated): L1 splits ring payments into pieces under ₹10,000, L2 makes every mule wait 26–50 h before forwarding, L3 gives mules a normal life (salary, shopping, bills, P2P) and has them keep a 10–25% cut, L4 combines all three and also skips hops on layering chains and re-homes mules at their main payee's bank. Pooled precision / recall at threshold 50:
+
+| Level | Rules | Rules + GNN (shipped) | Rules + hardened GNN |
+|---|---|---|---|
+| L0 none | 95.2% / 85.5% | 95.7% / 99.8% | 95.7% / 99.7% |
+| L1 split | 94.5% / 74.0% | 95.7% / 99.8% | 95.7% / 99.7% |
+| L2 slow | 76.9% / 14.3% | 83.3% / 22.3% | 95.8% / 99.5% |
+| L3 blend | 88.0% / 32.9% | 78.1% / 40.4% | 94.6% / 98.8% |
+| L4 all | 0% / 0% | 0% / 0% | 95.0% / 98.4% |
+
+The hardened GNN (`public/model/gnn_hardened.json`, same architecture) is trained on seeds 1–40 at all five levels with its threshold picked on seeds 41–50 (`ml/export_redteam.js`, `ml/train_hardened.py`). It ties the shipped model on validation but misses 2 more of 1,278 mules at L0 on the held-out seeds, so it is kept as an opt-in model rather than the default. It has only met the tactics it was trained on. Reproduce with `node scripts/redteam_eval.js`.
 
 ## Why it matters
 
@@ -123,6 +136,7 @@ scripts/evaluate.js multi-seed evaluation, single-bank vs consortium
 public/cashout.js   streaming replay: time to first alert, value still inside rings (browser + Node)
 scripts/eval_cashout.js  20-seed cash-out timing evaluation -> public/model/cashout.json
 scripts/test.js     CI quality gate
+public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark and table
 ```
 
 ## Next steps

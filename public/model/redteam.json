@@ -1,0 +1,372 @@
+{
+  "seeds": "101-120",
+  "nSeeds": 20,
+  "threshold": 50,
+  "scope": "consortium",
+  "models": [
+    "rules",
+    "rules+gnn",
+    "hardened"
+  ],
+  "levels": [
+    {
+      "level": 0,
+      "tactic": "none",
+      "label": "No evasion",
+      "rules": {
+        "precision": 0.9521,
+        "recall": 0.8552,
+        "f1": 0.9011,
+        "tp": 1093,
+        "fp": 55,
+        "fn": 185,
+        "ringsHit": 0.9938
+      },
+      "rules+gnn": {
+        "precision": 0.9572,
+        "recall": 0.9984,
+        "f1": 0.9774,
+        "tp": 1276,
+        "fp": 57,
+        "fn": 2,
+        "ringsHit": 1
+      },
+      "hardened": {
+        "precision": 0.9572,
+        "recall": 0.9969,
+        "f1": 0.9766,
+        "tp": 1274,
+        "fp": 57,
+        "fn": 4,
+        "ringsHit": 1
+      }
+    },
+    {
+      "level": 1,
+      "tactic": "split",
+      "label": "Split payments",
+      "rules": {
+        "precision": 0.9451,
+        "recall": 0.7402,
+        "f1": 0.8302,
+        "tp": 946,
+        "fp": 55,
+        "fn": 332,
+        "ringsHit": 0.9125
+      },
+      "rules+gnn": {
+        "precision": 0.9572,
+        "recall": 0.9984,
+        "f1": 0.9774,
+        "tp": 1276,
+        "fp": 57,
+        "fn": 2,
+        "ringsHit": 1
+      },
+      "hardened": {
+        "precision": 0.9572,
+        "recall": 0.9969,
+        "f1": 0.9766,
+        "tp": 1274,
+        "fp": 57,
+        "fn": 4,
+        "ringsHit": 1
+      }
+    },
+    {
+      "level": 2,
+      "tactic": "slow",
+      "label": "Slow hops",
+      "rules": {
+        "precision": 0.7689,
+        "recall": 0.1432,
+        "f1": 0.2414,
+        "tp": 183,
+        "fp": 55,
+        "fn": 1095,
+        "ringsHit": 0.2625
+      },
+      "rules+gnn": {
+        "precision": 0.8333,
+        "recall": 0.223,
+        "f1": 0.3519,
+        "tp": 285,
+        "fp": 57,
+        "fn": 993,
+        "ringsHit": 0.4188
+      },
+      "hardened": {
+        "precision": 0.9578,
+        "recall": 0.9953,
+        "f1": 0.9762,
+        "tp": 1272,
+        "fp": 56,
+        "fn": 6,
+        "ringsHit": 1
+      }
+    },
+    {
+      "level": 3,
+      "tactic": "blend",
+      "label": "Blend in",
+      "rules": {
+        "precision": 0.8805,
+        "recall": 0.3286,
+        "f1": 0.4786,
+        "tp": 420,
+        "fp": 57,
+        "fn": 858,
+        "ringsHit": 0.8313
+      },
+      "rules+gnn": {
+        "precision": 0.7806,
+        "recall": 0.4038,
+        "f1": 0.5322,
+        "tp": 516,
+        "fp": 145,
+        "fn": 762,
+        "ringsHit": 0.8812
+      },
+      "hardened": {
+        "precision": 0.946,
+        "recall": 0.9875,
+        "f1": 0.9663,
+        "tp": 1262,
+        "fp": 72,
+        "fn": 16,
+        "ringsHit": 1
+      }
+    },
+    {
+      "level": 4,
+      "tactic": "all",
+      "label": "All combined",
+      "rules": {
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 54,
+        "fn": 1278,
+        "ringsHit": 0
+      },
+      "rules+gnn": {
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "tp": 0,
+        "fp": 54,
+        "fn": 1278,
+        "ringsHit": 0
+      },
+      "hardened": {
+        "precision": 0.9502,
+        "recall": 0.9844,
+        "f1": 0.9669,
+        "tp": 1258,
+        "fp": 66,
+        "fn": 20,
+        "ringsHit": 1
+      }
+    }
+  ],
+  "thresholdProposal": {
+    "rules": {
+      "valBestThreshold": 40,
+      "test_th50": {
+        "precision": 0.9521,
+        "recall": 0.8552,
+        "f1": 0.9011
+      },
+      "test_thBest": {
+        "precision": 0.93,
+        "recall": 0.9257,
+        "f1": 0.9278
+      },
+      "levels_thBest": [
+        {
+          "level": 0,
+          "precision": 0.93,
+          "recall": 0.9257,
+          "f1": 0.9278,
+          "tp": 1183,
+          "fp": 89,
+          "fn": 95,
+          "ringsHit": 1
+        },
+        {
+          "level": 1,
+          "precision": 0.9241,
+          "recall": 0.8482,
+          "f1": 0.8845,
+          "tp": 1084,
+          "fp": 89,
+          "fn": 194,
+          "ringsHit": 0.95
+        },
+        {
+          "level": 2,
+          "precision": 0.7696,
+          "recall": 0.23,
+          "f1": 0.3542,
+          "tp": 294,
+          "fp": 88,
+          "fn": 984,
+          "ringsHit": 0.4875
+        },
+        {
+          "level": 3,
+          "precision": 0.876,
+          "recall": 0.4922,
+          "f1": 0.6303,
+          "tp": 629,
+          "fp": 89,
+          "fn": 649,
+          "ringsHit": 0.925
+        },
+        {
+          "level": 4,
+          "precision": 0.2301,
+          "recall": 0.0203,
+          "f1": 0.0374,
+          "tp": 26,
+          "fp": 87,
+          "fn": 1252,
+          "ringsHit": 0.1625
+        }
+      ]
+    },
+    "rules+gnn": {
+      "valBestThreshold": 70,
+      "test_th50": {
+        "precision": 0.9572,
+        "recall": 0.9984,
+        "f1": 0.9774
+      },
+      "test_thBest": {
+        "precision": 1,
+        "recall": 0.9984,
+        "f1": 0.9992
+      },
+      "levels_thBest": [
+        {
+          "level": 0,
+          "precision": 1,
+          "recall": 0.9984,
+          "f1": 0.9992,
+          "tp": 1276,
+          "fp": 0,
+          "fn": 2,
+          "ringsHit": 1
+        },
+        {
+          "level": 1,
+          "precision": 1,
+          "recall": 0.9984,
+          "f1": 0.9992,
+          "tp": 1276,
+          "fp": 0,
+          "fn": 2,
+          "ringsHit": 1
+        },
+        {
+          "level": 2,
+          "precision": 1,
+          "recall": 0.1541,
+          "f1": 0.2671,
+          "tp": 197,
+          "fp": 0,
+          "fn": 1081,
+          "ringsHit": 0.3375
+        },
+        {
+          "level": 3,
+          "precision": 0.7515,
+          "recall": 0.2011,
+          "f1": 0.3173,
+          "tp": 257,
+          "fp": 85,
+          "fn": 1021,
+          "ringsHit": 0.6438
+        },
+        {
+          "level": 4,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1278,
+          "ringsHit": 0
+        }
+      ]
+    },
+    "hardened": {
+      "valBestThreshold": 65,
+      "test_th50": {
+        "precision": 0.9572,
+        "recall": 0.9969,
+        "f1": 0.9766
+      },
+      "test_thBest": {
+        "precision": 0.9953,
+        "recall": 0.9953,
+        "f1": 0.9953
+      },
+      "levels_thBest": [
+        {
+          "level": 0,
+          "precision": 0.9953,
+          "recall": 0.9953,
+          "f1": 0.9953,
+          "tp": 1272,
+          "fp": 6,
+          "fn": 6,
+          "ringsHit": 1
+        },
+        {
+          "level": 1,
+          "precision": 0.9953,
+          "recall": 0.9953,
+          "f1": 0.9953,
+          "tp": 1272,
+          "fp": 6,
+          "fn": 6,
+          "ringsHit": 1
+        },
+        {
+          "level": 2,
+          "precision": 0.9953,
+          "recall": 0.9906,
+          "f1": 0.9929,
+          "tp": 1266,
+          "fp": 6,
+          "fn": 12,
+          "ringsHit": 1
+        },
+        {
+          "level": 3,
+          "precision": 0.9904,
+          "recall": 0.9734,
+          "f1": 0.9818,
+          "tp": 1244,
+          "fp": 12,
+          "fn": 34,
+          "ringsHit": 1
+        },
+        {
+          "level": 4,
+          "precision": 0.9944,
+          "recall": 0.9648,
+          "f1": 0.9793,
+          "tp": 1233,
+          "fp": 7,
+          "fn": 45,
+          "ringsHit": 1
+        }
+      ]
+    }
+  },
+  "recommendHardened": false,
+  "generated": "node scripts/redteam_eval.js"
+}

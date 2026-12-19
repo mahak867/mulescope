@@ -22,7 +22,7 @@
 
   // ---------- data / scoring ----------
   function load(seed) {
-    S.seed = seed; S.csv = null;
+    S.seed = seed; S.csv = null; S.injectCount = 0; S.trail = null;
     S.data = E.generate({ seed });
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     rescore();

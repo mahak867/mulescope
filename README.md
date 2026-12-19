@@ -135,6 +135,8 @@ Alerts above the threshold are grouped into clusters (connected components among
 5. Press **⚡ Inject mule ring**: a brand-new ring is planted and caught in milliseconds.
 6. Toggle **vs truth** to show true positives, false positives and missed mules honestly.
 
+**Guided tour:** press **Tour** in the header, or open the app with `?tour=1` (e.g. `http://localhost:3000/?tour=1`), for a 90-second walkthrough that drives the real controls (arrow keys step, Space pauses, Esc exits) and then restores the default view. Steps live in `public/tour.js`; `node scripts/test_tour.js` checks them.
+
 ## Proportionate freeze (lien on the traced amount, not the whole account)
 
 Freezing every account that received a slice of fraud money locks out shopkeepers, businesses and payroll recipients who were simply paid. `public/freeze.js` (`window.MuleFreeze`) follows the money and recommends the lightest action that still secures it:

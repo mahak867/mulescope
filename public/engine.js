@@ -1,5 +1,5 @@
 /*
- * MuleScope engine — FIN06 Cross-Bank Mule Network Detection
+ * MuleScope engine — cross-bank mule network detection
  * Synthetic multi-bank transaction graph + explainable risk scoring.
  * Runs unchanged in the browser (window.MuleEngine) and in Node (require).
  * All data is synthetic. No real accounts, banks or people.

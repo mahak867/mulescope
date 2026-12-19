@@ -1,7 +1,7 @@
 {
   "name": "mulescope",
   "version": "1.0.0",
-  "description": "FIN06 Cross-Bank Mule Network Detection: explainable graph risk scoring on a synthetic multi-bank ledger",
+  "description": "Cross-bank money-mule network detection: explainable graph risk scoring on a synthetic multi-bank ledger",
   "private": true,
   "scripts": {
     "eval": "node scripts/evaluate.js",

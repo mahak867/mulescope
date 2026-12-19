@@ -587,3 +587,29 @@ table.audit tr.tampered small.h { color: #f08a87; }
 .audit-foot .audit-badge.ok { background: rgba(61,220,151,.1); } .audit-foot .audit-badge.bad { background: rgba(220,38,60,.16); }
 .audit-foot .audit-live { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .audit-foot .sub { font-size: 10.5px; }
+
+/* average precision line, time to detect, false alarms by group, what-if */
+.apline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; text-align: left; margin: 8px 0 0; padding: 6px 8px; background: rgba(255,255,255,.02); border: 1px solid var(--line); border-radius: 4px; color: inherit; font: inherit; cursor: pointer; }
+.apline:hover, .apline:focus-visible { border-color: rgba(255,255,255,.22); }
+.apline span { font-size: 10.5px; color: var(--muted); }
+.apline b { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text); }
+.apline small { font-size: 10.5px; color: var(--muted); }
+.tt-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 6px; font-size: 10.5px; color: var(--muted); }
+.tt-legend i { display: inline-block; width: 10px; height: 6px; margin-right: 5px; border-radius: 1px; vertical-align: middle; }
+.tt-legend i.us, .tt-bars i.us { background: var(--accent, var(--green)); }
+.tt-legend i.them, .tt-bars i.them { background: rgba(255,255,255,.22); }
+.tt { display: flex; flex-direction: column; gap: 5px; }
+.tt-row { display: grid; grid-template-columns: 52px 1fr 92px; align-items: center; gap: 8px; font-size: 11px; }
+.tt-h { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.tt-bars { display: flex; flex-direction: column; gap: 2px; }
+.tt-bars i { display: block; height: 5px; border-radius: 1px; min-width: 1px; }
+.tt-v { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tt-v b { color: var(--text); font-weight: 600; }
+.tt-v em { font-style: normal; color: var(--dim, var(--muted)); margin-left: 4px; }
+.compare.fair { margin-top: 8px; }
+.fbar { display: inline-block; width: 34px; height: 4px; margin-right: 6px; vertical-align: middle; background: rgba(255,255,255,.06); border-radius: 1px; overflow: hidden; }
+.fbar i { display: block; height: 100%; background: var(--amber); opacity: .75; }
+.compare.whatif td:first-child { white-space: normal; }
+.wi { font-size: 10px; font-family: var(--mono); padding: 1px 5px; border-radius: 2px; white-space: nowrap; }
+.wi.clr { color: var(--amber); border: 1px solid rgba(255,176,32,.4); }
+.wi.hold { color: var(--muted); border: 1px solid var(--line); }

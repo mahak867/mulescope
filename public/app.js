@@ -1152,7 +1152,7 @@
     if (!v) return '';
     const lv = S.rt ? S.rt.level : 0;
     const name = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' }[mode] || mode;
-    return `<div class="heldout"><div class="heldout-h">${name}${lv ? ` · red team L${lv}` : ''} on 20 unseen datasets <span>mean ± SD, seeds 101–120</span></div>${whisker('Precision', v.precision)}${whisker('Recall', v.recall)}${whisker('F1', v.f1)}</div>`;
+    return `<div class="heldout"><div class="heldout-h">${name}${lv ? ` · red team L${lv}` : ''} on 20 unseen datasets <span>mean ± SD, seeds 101–120${S.ext && S.ext.rigor ? ` · <button class="linkish" data-jump="rigor">100 more + scale run</button>` : ''}</span></div>${whisker('Precision', v.precision)}${whisker('Recall', v.recall)}${whisker('F1', v.f1)}</div>`;
   }
 
   function renderMetrics() {
@@ -1208,6 +1208,7 @@
       </table>
       <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
       ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
+      ${rigorBox()}
       ${extraBoxes()}
     `;
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
@@ -1217,6 +1218,31 @@
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
   }
 
+  // ---------- rigour: 95% intervals, 100 extra unseen seeds, scale run, money-weighted recall, ablation ----------
+  function rigorBox() {
+    const g = S.ext && S.ext.rigor;
+    if (!g || S.data.unlabeled) return '';
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const n1 = (v) => (v * 100).toFixed(1);
+    const ci = (s) => `<td class="num">${n1(s.mean)}<em class="pm" title="95% t-interval across datasets">${n1(s.ci95[0])}–${n1(s.ci95[1])}</em></td>`;
+    const row = (name, sub, x) => `<tr><td>${name}<small class="sub">${sub}</small></td>${ci(x.precision)}${ci(x.recall)}${ci(x.f1)}</tr>`;
+    const sc = g.scale;
+    const abl = g.ablation.map((a) => `<tr${a.code === 'none' ? ' class="lead"' : ''}><td>${a.code === 'none' ? 'Nothing removed' : `<code>${esc(a.code)}</code> ${esc(a.label)}`}</td><td class="num">${a.rules ? n1(a.rules.f1) : '–'}</td><td class="num">${n1(a.gnn.f1)}</td></tr>`).join('');
+    return box('rigor', 'How we tested', `${g.test.gnnL0.f1.n + g.extended.gnnL0.f1.n} unseen datasets · ${sc.accounts.toLocaleString('en-IN')}-account scale run`, `
+      <div class="callout">The threshold was fixed at 50 before any test data was scored. The graph neural network learned on seeds 1–40 and picked its cut-off on 41–50. None of the datasets below were used for training or tuning. Small grey figures are 95% confidence intervals.</div>
+      <table class="compare rigor"><tr><th>Rules + GNN</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
+        ${row('Test set', `${g.test.gnnL0.f1.n} datasets, seeds ${g.test.seeds}`, g.test.gnnL0)}
+        ${row('Extra check', `${g.extended.gnnL0.f1.n} more datasets, seeds ${g.extended.seeds}`, g.extended.gnnL0)}
+        ${row('Scale run', `${sc.runs.length} graphs of ${sc.accounts.toLocaleString('en-IN')} accounts, ${sc.rings} rings, ${(sc.txns / 1000).toFixed(0)}k transfers, scored in ${(sc.ms / 1000).toFixed(1)} s`, sc)}
+      </table>
+      <table class="compare"><tr><th></th><th>MuleScope</th><th>Baseline</th></tr>
+        <tr><td>Recall under all red-team tactics<small class="sub">hardened model vs rules, ${g.extended.hardenedL4.recall.n} datasets</small></td><td class="us num">${n1(g.extended.hardenedL4.recall.mean)}%</td><td class="them num">${n1(g.extended.rulesL4.recall.mean)}%</td></tr>
+        <tr><td>Money-weighted recall<small class="sub">share of rupees paid into mules that reach a flagged account, vs volume rule</small></td><td class="us num">${n1(g.extended.moneyRecall.mean)}%</td><td class="them num">${n1(g.extended.moneyRecallVolume.mean)}%</td></tr>
+      </table>
+      <table class="compare"><tr><th>Signal switched off</th><th>F1 rules only</th><th>F1 rules + GNN</th></tr>${abl}</table>
+      <p class="note">Mean F1 on seeds ${g.test.seeds}. In rules-only mode every rule earns its place: dropping <code>R1</code> cuts F1 to ${n1(g.ablation.find((a) => a.code === 'R1').rules.f1)}%. With the GNN on, it covers for any single missing rule. We keep all rules because they still catch patterns the GNN never trained on, and each one gives investigators a reason code.</p>`);
+  }
+
   // three credibility checks at the top of Metrics, each a link to its full box
   function proofStrip() {
     if (S.data.unlabeled) return '';
@@ -1224,7 +1250,7 @@
     const fr = freezeResult();
     if (fr && fr.headline) items.push(['freeze', 'Proportionate freeze', inrShort(fr.headline.innocentUsable), 'innocent balances kept usable']);
     const rt = S.ext && S.ext.redteam;
-    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level} ${lv.label.toLowerCase()}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall, rules to hardened']); }
+    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall, rules to hardened']); }
     const xt = S.ext && S.ext.external_trained;
     if (xt) { const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model)); if (ens && leg) items.push(['external', 'IBM AMLSim benchmark', `F1 ${pct(ens.f1)}`, `vs ${pct(leg.f1)} legacy volume rule`]); }
     if (!items.length) return '';
@@ -1703,7 +1729,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained', 'heldout'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');

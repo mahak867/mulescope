@@ -552,12 +552,14 @@
   const pct = (x) => Math.round(x * 100) + '%';
   const inr = (x) => '₹' + Math.round(x).toLocaleString('en-IN');
 
-  function score(data, scope) {
+  // opts.drop (optional Set of reason codes) switches rules off for the ablation study; the default path is unchanged
+  function score(data, scope, opts = {}) {
+    const drop = opts.drop || null;
     const F = extractFeatures(data, scope);
     const out = new Map();
     for (const f of F.values()) {
       const reasons = [];
-      const add = (code, pts, detail) => { if (pts > 0.5 || code === 'H1') reasons.push({ code, pts: Math.round(pts), detail }); };
+      const add = (code, pts, detail) => { if (drop && drop.has(code)) return; if (pts > 0.5 || code === 'H1') reasons.push({ code, pts: Math.round(pts), detail }); };
       if (f.inAmt > 0 && f.outAmt > 0) {
         const speed = Math.max(clamp01((f.fastShare - 0.3) / 0.5), 0.6 * clamp01((f.fast24 - 0.4) / 0.5));
         const r1 = 30 * clamp01((f.passRatio - 0.7) / 0.25) * speed;
@@ -581,7 +583,7 @@
         add('R7', 25 * clamp01((f.cashShare - 0.5) / 0.4), `${pct(Math.min(1, f.cashShare))} of inflow withdrawn via ATM / off-ramp`);
       }
       let base = reasons.reduce((s, r) => s + r.pts, 0);
-      if (f.hub) {
+      if (f.hub && !(drop && drop.has('H1'))) {
         const cut = Math.min(base, 40);
         reasons.push({ code: 'H1', pts: -Math.round(cut), detail: f.collectionHub ? `${f.uniqIn} distinct payers, median ticket ${inr(f.medianIn)}, ${f.age}-day history` : `Pays ${f.uniqOut} distinct accounts, ${f.age}-day history` });
         base -= cut;
@@ -592,7 +594,7 @@
     for (const s of out.values()) {
       const f = s.f;
       const total = f.inAmt + f.outAmt - f.cashOut;
-      if (total <= 0) { s.linked = 0; continue; }
+      if (total <= 0 || (drop && drop.has('R8'))) { s.linked = 0; continue; }
       let acc = 0, risky = 0;
       for (const [nid, amt] of f.flows) {
         const n = out.get(nid);
@@ -760,7 +762,7 @@
   }
 
   function run(data, threshold = 50, scope = 'consortium', opts = {}) {
-    const scores = score(data, scope);
+    const scores = score(data, scope, opts);
     if (opts.gnn) applyGnn(opts.gnn, data, scores, scope);
     const flagged = flaggedAt(scores, threshold);
     const cl = clusters(data, scores, flagged, scope);

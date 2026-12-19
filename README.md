@@ -90,6 +90,12 @@ Alerts above the threshold are grouped into clusters (connected components among
 5. Press **⚡ Inject mule ring**: a brand-new ring is planted and caught in milliseconds.
 6. Toggle **vs truth** to show true positives, false positives and missed mules honestly.
 
+## Load your own transactions
+
+`public/csvimport.js` (`window.MuleCSV`) reads a CSV in the browser; nothing is uploaded. It detects columns by name (sender / receiver account, amount, timestamp, optional banks and a label such as `is_laundering`, `mule` or `fraud`), and also understands the IBM AML synthetic header and PaySim's `nameOrig` / `nameDest` / `step` / `isFraud`. Unknown bank names map to the six demo banks by a stable hash, timestamps are scaled into the 30-day window, and files without labels run with truth-based metrics switched off. Malformed rows are skipped and reported by line; files are capped at 50,000 transactions. Try `public/samples/sample_transactions.csv` (synthetic, seed 2029, written by `scripts/make_sample_csv.js`): it reproduces the built-in numbers exactly. Tests: `node scripts/test_csvimport.js`.
+
+Format support credits: IBM AMLworld synthetic transactions (Altman et al., [arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) for the column layout, and PaySim (Lopez-Rojas et al., 2016) for its column names. No rows from either dataset are included.
+
 ## Run locally
 
 ```bash
@@ -106,6 +112,7 @@ public/app.js       canvas force graph, panels, live demo controls
 public/engine.js    synthetic data generator, features, scoring, evaluation (browser + Node)
 scripts/evaluate.js multi-seed evaluation, single-bank vs consortium
 scripts/test.js     CI quality gate
+public/csvimport.js CSV import (own transaction files), sample in public/samples/
 ```
 
 ## Next steps

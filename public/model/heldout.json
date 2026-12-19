@@ -1,0 +1,249 @@
+{
+  "seeds": "101-120",
+  "nSeeds": 20,
+  "threshold": 50,
+  "stat": "mean and sample standard deviation across seeds",
+  "levels": [
+    {
+      "level": 0,
+      "label": "No evasion",
+      "rules": {
+        "precision": [
+          0.9519,
+          0.0156
+        ],
+        "recall": [
+          0.8562,
+          0.0596
+        ],
+        "f1": [
+          0.9007,
+          0.0376
+        ]
+      },
+      "rules+gnn": {
+        "precision": [
+          0.9575,
+          0.0125
+        ],
+        "recall": [
+          0.9985,
+          0.0047
+        ],
+        "f1": [
+          0.9775,
+          0.0061
+        ]
+      },
+      "hardened": {
+        "precision": [
+          0.9575,
+          0.0141
+        ],
+        "recall": [
+          0.9969,
+          0.0063
+        ],
+        "f1": [
+          0.9767,
+          0.007
+        ]
+      }
+    },
+    {
+      "level": 1,
+      "label": "Split payments",
+      "rules": {
+        "precision": [
+          0.9444,
+          0.0191
+        ],
+        "recall": [
+          0.7403,
+          0.0759
+        ],
+        "f1": [
+          0.8283,
+          0.0535
+        ]
+      },
+      "rules+gnn": {
+        "precision": [
+          0.9575,
+          0.0125
+        ],
+        "recall": [
+          0.9985,
+          0.0047
+        ],
+        "f1": [
+          0.9775,
+          0.0061
+        ]
+      },
+      "hardened": {
+        "precision": [
+          0.9575,
+          0.0141
+        ],
+        "recall": [
+          0.9969,
+          0.0063
+        ],
+        "f1": [
+          0.9767,
+          0.007
+        ]
+      }
+    },
+    {
+      "level": 2,
+      "label": "Slow hops",
+      "rules": {
+        "precision": [
+          0.7662,
+          0.0709
+        ],
+        "recall": [
+          0.1435,
+          0.0327
+        ],
+        "f1": [
+          0.2407,
+          0.0491
+        ]
+      },
+      "rules+gnn": {
+        "precision": [
+          0.8297,
+          0.0588
+        ],
+        "recall": [
+          0.223,
+          0.0426
+        ],
+        "f1": [
+          0.3502,
+          0.057
+        ]
+      },
+      "hardened": {
+        "precision": [
+          0.9581,
+          0.0129
+        ],
+        "recall": [
+          0.9954,
+          0.0073
+        ],
+        "f1": [
+          0.9763,
+          0.0068
+        ]
+      }
+    },
+    {
+      "level": 3,
+      "label": "Blend in",
+      "rules": {
+        "precision": [
+          0.8782,
+          0.0439
+        ],
+        "recall": [
+          0.329,
+          0.0606
+        ],
+        "f1": [
+          0.4766,
+          0.0671
+        ]
+      },
+      "rules+gnn": {
+        "precision": [
+          0.7788,
+          0.0555
+        ],
+        "recall": [
+          0.4051,
+          0.0637
+        ],
+        "f1": [
+          0.5315,
+          0.0656
+        ]
+      },
+      "hardened": {
+        "precision": [
+          0.9465,
+          0.0204
+        ],
+        "recall": [
+          0.9874,
+          0.0121
+        ],
+        "f1": [
+          0.9663,
+          0.0104
+        ]
+      }
+    },
+    {
+      "level": 4,
+      "label": "All combined",
+      "rules": {
+        "precision": [
+          0,
+          0
+        ],
+        "recall": [
+          0,
+          0
+        ],
+        "f1": [
+          0,
+          0
+        ]
+      },
+      "rules+gnn": {
+        "precision": [
+          0,
+          0
+        ],
+        "recall": [
+          0,
+          0
+        ],
+        "f1": [
+          0,
+          0
+        ]
+      },
+      "hardened": {
+        "precision": [
+          0.9504,
+          0.0137
+        ],
+        "recall": [
+          0.9842,
+          0.0116
+        ],
+        "f1": [
+          0.967,
+          0.0093
+        ]
+      }
+    }
+  ],
+  "ringMapping": {
+    "bank": [
+      0.1551,
+      0.0259
+    ],
+    "consortium": [
+      0.8611,
+      0.0687
+    ]
+  },
+  "generated": "node scripts/heldout_stats.js"
+}

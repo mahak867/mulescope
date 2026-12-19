@@ -1132,19 +1132,45 @@
       <text x="${pl + 6}" y="${pt + 10}" style="fill:#3ddc97">precision</text><text x="${pl + 76}" y="${pt + 10}" style="fill:#4cc2e6">recall</text><text x="${pl + 130}" y="${pt + 10}" style="fill:#ffb020">F1</text></svg>`;
   }
 
+  // ---------- held-out spread: mean ± SD across the 20 unseen datasets (seeds 101-120) ----------
+  const HO_KEY = { rules: 'rules', gnn: 'rules+gnn', hardened: 'hardened' };
+  function heldout(mode) {
+    const h = S.ext && S.ext.heldout;
+    if (!h || S.data.unlabeled || S.csv) return null;
+    const row = h.levels.find((r) => r.level === (S.rt ? S.rt.level : 0));
+    return row ? row[HO_KEY[mode] || 'rules'] || null : null;
+  }
+  const sdTxt = (v) => (v[1] * 100).toFixed(1);
+  const pm = (v) => (v ? `<em class="pm" title="Standard deviation across 20 unseen datasets (seeds 101–120)">±${sdTxt(v)}</em>` : '');
+  function whisker(label, v) {
+    const m = v[0] * 100, s = v[1] * 100, lo = Math.max(0, m - s), hi = Math.min(100, m + s);
+    return `<div class="wb"><span>${label}</span><div class="wb-track"><i class="wb-range" style="left:${lo}%;width:${Math.max(0.6, hi - lo)}%"></i><i class="wb-mean" style="left:${m}%"></i></div><b class="num">${m.toFixed(1)}<em class="pm">±${s.toFixed(1)}</em></b></div>`;
+  }
+  function heldoutStrip(mode) {
+    const v = heldout(mode);
+    if (!v) return '';
+    const lv = S.rt ? S.rt.level : 0;
+    const name = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' }[mode] || mode;
+    return `<div class="heldout"><div class="heldout-h">${name}${lv ? ` · red team L${lv}` : ''} on 20 unseen datasets <span>mean ± SD, seeds 101–120</span></div>${whisker('Precision', v.precision)}${whisker('Recall', v.recall)}${whisker('F1', v.f1)}</div>`;
+  }
+
   function renderMetrics() {
     const m = S.res.metrics, b = S.res.baseline;
     const bank = S.scope === 'bank' ? S.res : S.other, cons = S.scope === 'bank' ? S.other : S.res;
     const fpReduction = b.fp ? 1 - m.fp / b.fp : 0;
     const gm = S.alt ? (S.model !== 'rules' ? m : S.alt.metrics) : null, rm = S.alt ? (S.model !== 'rules' ? S.alt.metrics : m) : null;
+    const ho = S.scope === 'consortium' ? heldout(S.model) : null;
+    const hoR = heldout('rules'), hoG = heldout(S.model === 'rules' ? 'gnn' : S.model);
+    const hs = S.ext && S.ext.heldout && S.ext.heldout.ringMapping;
     $('#tab-metrics').innerHTML = `
       ${box('quality', 'Detection quality', 'vs planted ground truth', `
       <div class="kpis">
-        <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
-        <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
+        <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}${pm(ho && ho.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
+        <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}${pm(ho && ho.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
         <div class="kpi ${m.fp > 5 ? 'bad' : ''}"><span>False pos.</span><b>${m.fp}</b><small>${m.hubFP} on merchants / payroll · FPR ${pct(m.fpr)}</small></div>
-        <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}</small></div>
+        <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}${ho ? ` <em class="pm" title="Mean ± SD across 20 unseen datasets">(${(ho.f1[0] * 100).toFixed(1)}±${sdTxt(ho.f1)} unseen)</em>` : ''}</small></div>
       </div>
+      ${S.scope === 'consortium' ? heldoutStrip(S.model) : ''}
       <div class="confusion">
         <div><b style="color:var(--red)">${m.tp}</b><span>True positive</span></div>
         <div><b style="color:var(--amber)">${m.fp}</b><span>False positive</span></div>
@@ -1163,10 +1189,12 @@
       ${(S.ringVis = { bank: bank.metrics.ringMapping, cons: cons.metrics.ringMapping }, '')}${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
       <table class="compare">
         <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
+        <tr class="lead"><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
+        ${hs && !S.csv ? `<tr><td>Same, 20 unseen datasets</td><td class="them num">${(hs.bank[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hs.bank)}</em></td><td class="us num">${(hs.consortium[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hs.consortium)}</em></td></tr>` : ''}
         <tr><td>Recall</td><td class="them">${pct(bank.metrics.recall)}</td><td class="us">${pct(cons.metrics.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(bank.metrics.precision)}</td><td class="us">${pct(cons.metrics.precision)}</td></tr>
-        <tr><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
       </table>
+      <div class="note">Each bank still flags its own mule accounts on local signals, so recall stays high. What it misses is ${pct(1 - bank.metrics.ringMapping)} of the cross-bank ring structure and the shared cash-out paths.</div>
       <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>`)}
       ${S.alt ? box('gnn', 'Rules vs + graph neural network', `recall ${pct(rm.recall)} → ${pct(gm.recall)}`, `
       <table class="compare">
@@ -1174,6 +1202,7 @@
         <tr><td>Recall</td><td>${pct(rm.recall)}</td><td class="us">${pct(gm.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(rm.precision)}</td><td class="us">${pct(gm.precision)}</td></tr>
         <tr><td>False positives</td><td>${rm.fp}</td><td class="us">${gm.fp}</td></tr>
+        ${hoR && hoG && S.scope === 'consortium' ? `<tr><td>F1, 20 unseen datasets</td><td class="num">${(hoR.f1[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hoR.f1)}</em></td><td class="us num">${(hoG.f1[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hoG.f1)}</em></td></tr>` : ''}
       </table>
       <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
       ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
@@ -1216,7 +1245,7 @@
       const lv = rt.levels[rt.levels.length - 1];
       out += box('redteam', 'Red team: mules that adapt', `all tactics: recall ${pct(lv['rules+gnn'].recall)} → ${pct(lv.hardened.recall)} hardened`, `
         <div class="callout">We attacked our own detector: mules split payments, wait longer between hops, mix in normal spending, and do all of it at once. Rules and the standard model break under slow and combined tactics. A <b>hardened GraphSAGE</b>, trained on evasive mules from separate training datasets, keeps recall at ${pct(lv.hardened.recall)} with precision ${pct(lv.hardened.precision)}. Tested on ${rt.nSeeds} unseen datasets.</div>
-        ${window.MuleRedteam.toHTML(rt)}`);
+        ${window.MuleRedteam.toHTML(rt, S.ext.heldout)}`);
     }
     const hz = hardenedCompare();
     if (hz) {
@@ -1601,7 +1630,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');

@@ -445,7 +445,7 @@
         id: a.id, age: a.age, bank: a.bank,
         inAmt: 0, outAmt: 0, inCnt: 0, outCnt: 0,
         senders: new Set(), receivers: new Set(), largeSenders: new Set(),
-        inAmts: [], events: [], structCount: 0,
+        inAmts: [], outAmts: [], events: [], structCount: 0,
         crossOut: 0, acctOut: 0, cashOut: 0, flows: new Map(),
       });
     }
@@ -454,7 +454,7 @@
       const fs = F.get(x.src), fd = F.get(x.dst);
       const inBand = x.amt >= STRUCT_LO && x.amt < STRUCT_HI;
       if (fs) {
-        fs.outAmt += x.amt; fs.outCnt++;
+        fs.outAmt += x.amt; fs.outCnt++; fs.outAmts.push(x.amt);
         fs.events.push({ t: x.t, dir: -1, amt: x.amt });
         if (inBand) fs.structCount++;
         if (d.system) { if (d.kind === 'atm' || d.id === 'EXT-OFFRAMP') fs.cashOut += x.amt; }
@@ -504,7 +504,8 @@
       f.medianIn = median(f.inAmts);
       f.velocity = f.inAmt + f.outAmt;
       f.collectionHub = f.uniqIn >= 20 && f.medianIn <= 5000 && f.age >= 180;
-      f.disburseHub = f.uniqOut >= 20 && f.age >= 180;
+      f.medianOut = median(f.outAmts);
+      f.disburseHub = f.uniqOut >= 20 && f.medianOut >= 8000 && f.age >= 180;
       f.hub = f.collectionHub || f.disburseHub;
     }
     markCycles(F, data, local);

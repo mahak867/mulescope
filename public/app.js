@@ -77,14 +77,23 @@
     sim = d3.forceSimulation(nodes)
       .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.amt / l.n >= 10000 ? 16 : 46)).strength((l) => (l.amt / l.n >= 10000 ? 0.7 : 0.025)))
       .force('charge', d3.forceManyBody().strength(-16).distanceMax(260))
-      .force('x', d3.forceX(0).strength(0.045))
-      .force('y', d3.forceY(0).strength(0.045))
+      .force('x', d3.forceX(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
+      .force('y', d3.forceY(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
+      .force('radial', d3.forceRadial((d) => (isFlagged(d) ? 340 : 0), 0, 0).strength((d) => (isFlagged(d) ? 0.09 : 0)))
       .force('collide', d3.forceCollide((d) => d.r + 1))
       .alphaDecay(0.03)
       .stop();
-    if (fresh) { for (let i = 0; i < 160; i++) sim.tick(); }
+    if (fresh) { for (let i = 0; i < 220; i++) sim.tick(); }
     sim.alpha(fresh ? 0.25 : 0.5).restart();
     if (fresh) fitTo(nodes, 0);
+  }
+
+  // layout only: alerts drift to an outer orbit so mule clusters separate from the legitimate economy
+  const isFlagged = (d) => S.res.flagged.has(d.id);
+  function relayout() {
+    if (!sim) return;
+    for (const f of ['x', 'y', 'radial']) { const fo = sim.force(f); fo.strength(fo.strength()); }
+    sim.alpha(0.4).restart();
   }
 
   function nodeColor(n) {
@@ -463,11 +472,11 @@
   // ---------- controls ----------
   $('#th').oninput = (e) => {
     S.th = +e.target.value; $('#thVal').textContent = S.th;
-    rescore(); renderAll();
+    rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
   };
   $$('#scopeSeg button').forEach((b) => (b.onclick = () => {
     $$('#scopeSeg button').forEach((x) => x.classList.toggle('on', x === b));
-    S.scope = b.dataset.scope; rescore(); renderAll();
+    S.scope = b.dataset.scope; rescore(); renderAll(); relayout();
     toast(S.scope === 'bank'
       ? `<b>Single-bank view.</b> Each bank sees only its own book. Recall drops to ${pct(S.res.metrics.recall)} and rings fall apart.`
       : `<b>Consortium view.</b> Banks join the graph on pseudonymous tokens. Recall ${pct(S.res.metrics.recall)}, rings mapped end to end.`);

@@ -400,3 +400,16 @@ code { font-family: var(--mono); }
 .roi-comp sup { font-size: 8.5px; margin-left: 2px; }
 .roi-src { margin: 8px 0 4px; padding-left: 18px; font-size: 10px; line-height: 1.5; color: var(--dim); }
 .roi-disc { margin: 4px 0 0; font: 10px var(--mono); color: var(--dim); }
+/* ---------- hardened mode: red-team control and Default vs Hardened comparison ---------- */
+.rtrow select { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line2); border-radius: 3px; padding: 4px 6px; color: var(--text); font: 11px var(--mono); }
+.rtrow select.on { border-color: rgba(255, 176, 32, 0.6); color: var(--amber); }
+.rtrow select:disabled { opacity: 0.5; }
+#rtInfo { font: 11px/1.45 var(--mono); color: var(--muted); border-left: 2px solid var(--amber); background: rgba(255, 176, 32, 0.05); padding: 4px 8px; margin: -2px 0 8px; }
+#rtInfo b { color: var(--amber); font-weight: 600; }
+.hz-fallback { margin-top: 4px; font: 10.5px/1.4 var(--mono); color: var(--dim); }
+.hz-table th.hz-cur { color: var(--accent); }
+.hz-table td.hz-cur { background: rgba(76, 194, 230, 0.05); }
+.hz-alert { border-left-color: var(--amber); background: rgba(255, 176, 32, 0.05); }
+.hz-note { margin-top: 6px; font: 10.5px/1.4 var(--mono); color: var(--dim); }
+#modelSeg { grid-auto-columns: auto; }
+#modelSeg button { padding-left: 4px; padding-right: 4px; }

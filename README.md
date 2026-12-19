@@ -69,6 +69,19 @@ On the rings both flag, MuleScope alerts a median 126 hours earlier, and ₹2.09
 | L4 all | 0% / 0% | 0% / 0% | 95.0% / 98.4% |
 
 The hardened GNN (`public/model/gnn_hardened.json`, same architecture) is trained on seeds 1–40 at all five levels with its threshold picked on seeds 41–50 (`ml/export_redteam.js`, `ml/train_hardened.py`). It ties the shipped model on validation but misses 2 more of 1,278 mules at L0 on the held-out seeds, so it is kept as an opt-in model rather than the default. It has only met the tactics it was trained on. Reproduce with `node scripts/redteam_eval.js`.
+
+### Hardened mode, side by side
+
+The **Scoring** control has a third option, **Hardened** (Rules | Rules + GNN | Hardened). In consortium view it scores with the hardened GraphSAGE; a single bank keeps the single-bank model (the hardened weights cover the consortium graph) and the panel says so. Rules + GNN stays the default, so the default numbers do not move.
+
+**Red team** under Dataset rewrites the dataset on screen with one evasion level (L1–L4, fixed seed per dataset), rescores it and redraws the graph. It is marked active in the rail; **Restore** (or a new dataset, a seed change or a CSV load) brings back the original. The Metrics tab's **Default vs Hardened** box scores the current data live, consortium view, with Rules, Rules + GNN and Hardened side by side: precision, recall, mules caught, false positives and rings hit.
+
+| Seed 2029, threshold 50 | Rules | Rules + GNN | Hardened |
+|---|---|---|---|
+| Unaltered data | 94.6% / 86.9%, 53/61 mules, 3 FP | 95.3% / 100%, 61/61, 3 FP | 95.3% / 100%, 61/61, 3 FP |
+| Red team L4 (all tactics) | 0% / 0%, 0/61, 0/8 rings | 0% / 0%, 0/61, 0/8 rings | 93.8% / 100%, 61/61, 4 FP, 8/8 rings |
+
+On normal data the hardened model costs nothing here; under full evasion it is the difference between catching every mule and catching none. Logic in `public/hardened.js` (`window.MuleHardened`), tests in `node scripts/test_hardened.js`.
 ### External validation
 
 MuleScope was scored, unchanged, on transaction graphs it was not built from: the three 20,000-account sample outputs that IBM ships in [IBM/AMLSim](https://github.com/IBM/AMLSim) (`sample/20K_*.tgz`, commit `7338a4b`, Apache-2.0). IBM's AMLworld HI-Small / LI-Small files could not be downloaded from our build environment, and simulating fresh AMLSim data needs a MASON jar that is not on GitHub, so these pre-generated samples are the external set.
@@ -188,6 +201,7 @@ public/cashout.js   streaming replay: time to first alert, value still inside ri
 scripts/eval_cashout.js  20-seed cash-out timing evaluation -> public/model/cashout.json
 scripts/test.js     CI quality gate
 public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark and table
+public/hardened.js  hardened mode: model choice, live Rules / Rules + GNN / Hardened comparison
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
 public/csvimport.js CSV import (own transaction files), sample in public/samples/

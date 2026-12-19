@@ -276,11 +276,31 @@
     }
     return best;
   }
+  // orbit lock: in Orbit mode the orb's centre stays in the middle of the view. Wheel and pinch change only the
+  // scale (the cursor position is ignored) and dragging only rotates the orb on its own axis. Selecting an
+  // account frees the camera to frame it; clearing the selection glides back to the centre.
+  const CAM = { x: null, y: null, last: 0 };
+  function orbitLock(now) {
+    const dt = CAM.last ? Math.min(64, now - CAM.last) : 16;
+    CAM.last = now;
+    if (OR.mode !== 'orbit' || S.focus) { CAM.x = null; return; }
+    let cx = 0, cy = 0, m = 0;
+    for (const n of nodes) { if (Number.isFinite(n.x) && Number.isFinite(n.y)) { cx += n.x; cy += n.y; m++; } }
+    if (!m) return;
+    const k = transform.k, tx = -(cx / m) * k, ty = -(cy / m) * k;
+    if (CAM.x == null) { CAM.x = transform.x; CAM.y = transform.y; }
+    const a = reduceMotion ? 1 : 1 - Math.pow(0.8, dt / 16);
+    CAM.x += (tx - CAM.x) * a; CAM.y += (ty - CAM.y) * a;
+    if (Math.abs(tx - CAM.x) + Math.abs(ty - CAM.y) < 0.5) { CAM.x = tx; CAM.y = ty; }
+    transform = d3.zoomIdentity.translate(CAM.x, CAM.y).scale(k);
+    canvas.__zoom = transform; // keep d3.zoom's stored state in step, so the next wheel starts from here
+  }
   function draw() {
     const now = performance.now();
     let swapped = false;
     try {
       orbitStep(now);
+      orbitLock(now);
       if (project()) { for (const n of nodes) { n.rx = n.x; n.ry = n.y; n.x = n.qx; n.y = n.qy; } swapped = true; }
       const mag = magnetStep();
       for (const n of nodes) if (n.mx) { n.x += n.mx; n.y += n.my; }
@@ -629,31 +649,42 @@
   canvas.addEventListener('mousedown', (ev) => {
     MAG.on = false;
     stopAuto(); // any drag or click pauses auto-orbit
-    if (ev.button !== 0 || ev.shiftKey || OR.mode === 'pan') return; // d3.zoom pans (see zoom filter)
+    if (ev.button !== 0 || OR.mode === 'pan' || (ev.shiftKey && S.focus)) return; // d3.zoom pans (see zoom filter)
     ev.preventDefault();
     OR.anim = null; OR.vy = OR.vp = 0;
     OR.drag = { x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY, lt: performance.now(), moved: false };
     canvas.style.cursor = 'grabbing';
   });
-  window.addEventListener('mousemove', (ev) => {
+  function rotateTo(x, y) {
     const g = OR.drag;
     if (!g) return;
-    if (!g.moved && Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 3) g.moved = true;
+    if (!g.moved && Math.hypot(x - g.x, y - g.y) > 3) g.moved = true;
     if (!g.moved) return;
     const t = performance.now(), dt = Math.max(1, t - g.lt);
-    const dyaw = (ev.clientX - g.lx) * OR_K, dpitch = -(ev.clientY - g.ly) * OR_K;
+    const dyaw = (x - g.lx) * OR_K, dpitch = -(y - g.ly) * OR_K;
     OR.yaw = wrapPi(OR.yaw + dyaw); OR.pitch = clampP(OR.pitch + dpitch);
     OR.vy = 0.6 * (dyaw / dt) + 0.4 * OR.vy; OR.vp = 0.6 * (dpitch / dt) + 0.4 * OR.vp;
-    g.lx = ev.clientX; g.ly = ev.clientY; g.lt = t;
-  });
-  window.addEventListener('mouseup', () => {
+    g.lx = x; g.ly = y; g.lt = t;
+  }
+  window.addEventListener('mousemove', (ev) => rotateTo(ev.clientX, ev.clientY));
+  // touch: one finger spins the orb (pinch still zooms through d3.zoom; under the orbit lock it cannot pan)
+  canvas.addEventListener('touchstart', (ev) => {
+    if (OR.mode !== 'orbit' || S.focus || ev.touches.length !== 1) { OR.drag = null; return; }
+    stopAuto(); OR.anim = null; OR.vy = OR.vp = 0;
+    const t = ev.touches[0];
+    OR.drag = { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, lt: performance.now(), moved: false };
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (ev) => { if (OR.drag && ev.touches.length === 1) rotateTo(ev.touches[0].clientX, ev.touches[0].clientY); else OR.drag = null; }, { passive: true });
+  canvas.addEventListener('touchend', () => endDrag(), { passive: true });
+  window.addEventListener('mouseup', () => endDrag());
+  function endDrag() {
     const g = OR.drag;
     if (!g) return;
     OR.drag = null;
     canvas.style.cursor = '';
     if (g.moved) { OR.suppress = true; setTimeout(() => { OR.suppress = false; }, 0); } // a drag never selects
     if (!g.moved || performance.now() - g.lt > 80 || reduceMotion || !S.motion) OR.vy = OR.vp = 0; // inertia only on a flick
-  });
+  }
   canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
   function stopAuto() { if (OR.auto) { OR.auto = false; renderTools(); } }
   // animate yaw/pitch back to the flat view (snaps under reduced motion)
@@ -915,14 +946,14 @@
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
     const orbit = OR.mode === 'orbit';
-    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Pulses: on · <b>${n}</b>` : 'Pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet</button><button class="tag on" id="modeBtn" title="${orbit ? 'Left-drag rotates the graph in 3D (right-drag or Shift+drag pans). Click for Pan.' : 'Left-drag pans. Click for Orbit.'}">${orbit ? 'Orbit' : 'Pan'}</button><button class="tag ${OR.auto ? 'on' : ''}" id="autoBtn" title="Slow auto-orbit; stops on any drag, click or inspect${S.motion ? '' : ' (animation is paused)'}">Auto</button><button class="tag" id="fitBtn" title="Reset rotation and fit graph to view (or double-click empty canvas)">Fit</button>`;
+    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Pulses: on · <b>${n}</b>` : 'Pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet</button><button class="tag on" id="modeBtn" title="${orbit ? 'The orb stays centred: drag rotates it on its axis, scroll or pinch zooms. Click for Pan.' : 'Left-drag pans. Click for Orbit.'}">${orbit ? 'Orbit' : 'Pan'}</button><button class="tag ${OR.auto ? 'on' : ''}" id="autoBtn" title="Slow auto-orbit; stops on any drag, click or inspect${S.motion ? '' : ' (animation is paused)'}">Auto</button><button class="tag" id="fitBtn" title="Reset rotation and fit graph to view (or double-click empty canvas)">Fit</button>`;
     $('#magnetBtn').onclick = () => { S.magnet = !S.magnet; renderTools(); };
     $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); if (!S.motion) OR.vy = OR.vp = 0; renderTools(); };
     $('#modeBtn').onclick = () => { OR.mode = orbit ? 'pan' : 'orbit'; renderTools(); };
     $('#autoBtn').onclick = () => { OR.auto = !OR.auto; if (OR.auto) { OR.anim = null; OR.vy = OR.vp = 0; } renderTools(); };
     $('#fitBtn').onclick = resetView;
     const hint = $('#hint');
-    if (hint) hint.textContent = orbit ? 'Drag to orbit · right-drag or Shift+drag to pan · scroll to zoom · double-click to reset · click an account' : 'Drag to pan · scroll to zoom · double-click to reset · click an account';
+    if (hint) hint.textContent = orbit ? 'Drag to rotate · scroll to zoom (stays centred) · double-click to reset · click an account' : 'Drag to pan · scroll to zoom · double-click to reset · click an account';
   }
 
   // resetAngle: also animate the orbit back to the flat view and fit the flat layout;
@@ -942,7 +973,7 @@
   // drag pans only with the right button, Shift, or in Pan mode; plain left-drag orbits (wheel always zooms)
   const zoom = d3.zoom().scaleExtent([0.2, 12]).filter((ev) => {
     if (ev.type === 'wheel') return true;
-    if (ev.type === 'mousedown') return ev.button === 2 || (ev.button === 0 && (ev.shiftKey || OR.mode === 'pan'));
+    if (ev.type === 'mousedown') return OR.mode === 'pan' ? ev.button === 0 || ev.button === 2 : !!S.focus && (ev.button === 2 || (ev.button === 0 && ev.shiftKey));
     return !ev.ctrlKey && !ev.button;
   }).on('zoom', (ev) => { transform = ev.transform; const z = document.getElementById('zoomPct'); if (z) z.textContent = Math.round(transform.k * 100) + '%'; });
   d3.select(canvas).call(zoom).on('dblclick.zoom', null);

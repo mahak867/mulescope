@@ -82,12 +82,12 @@
 
     if (sim) sim.stop();
     sim = d3.forceSimulation(nodes)
-      .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.amt / l.n >= 10000 ? 16 : 46)).strength((l) => (l.amt / l.n >= 10000 ? 0.7 : 0.025)))
+      .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.amt / l.n >= 10000 ? (isFlagged(l.source) && isFlagged(l.target) ? 24 : 16) : 46)).strength((l) => (l.amt / l.n >= 10000 ? 0.7 : 0.025)))
       .force('charge', d3.forceManyBody().strength(-16).distanceMax(260))
       .force('x', d3.forceX(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
       .force('y', d3.forceY(0).strength((d) => (isFlagged(d) ? 0 : 0.05)))
       .force('radial', d3.forceRadial((d) => (isFlagged(d) ? 340 : 0), 0, 0).strength((d) => (isFlagged(d) ? 0.09 : 0)))
-      .force('collide', d3.forceCollide((d) => d.r + 1))
+      .force('collide', d3.forceCollide((d) => (isFlagged(d) ? d.r * 0.85 + 7 : d.r + 1)).iterations(2))
       .alphaDecay(0.03)
       .stop();
     if (fresh) { for (let i = 0; i < 220; i++) sim.tick(); }
@@ -141,7 +141,12 @@
   // privacy proof: what one bank sees on its own (other banks' accounts masked, links into them severed)
   const masked = (n) => S.bv && !S.bv.visibleIds.has(n.id);
   function cutLink(l) { return (S.scope === 'bank' && l.cross) || (S.bv && (masked(l.source) || masked(l.target))); }
-  function drawR(n, isF) { return isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42; }
+  function drawR(n, isF) {
+    const base = isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42;
+    const k = transform.k;
+    return k > 1 ? base * Math.pow(k, -0.6) : base; // screen size grows only as k^0.4 when zoomed in
+  }
+  const zs = () => (transform.k > 1 ? Math.pow(transform.k, -0.6) : 1); // same damping for halo padding
 
   // magnetic cursor: purely visual per-node offsets (mx, my) on a damped spring; base layout positions are never changed
   const MAG = { sx: 0, sy: 0, on: false, R: 140, MAX: 20 };
@@ -322,7 +327,7 @@
       const r = drawR(n, isF);
       ctx.globalAlpha = dim ? 0.1 : isF ? 1 : 0.75;
       if (isF && !dim) {
-        ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.2, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.2 * zs(), 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,60,90,0.08)'; ctx.fill();
         ctx.lineWidth = 0.6 / k; ctx.strokeStyle = 'rgba(255,110,120,0.55)'; ctx.stroke();
       }
@@ -330,14 +335,14 @@
       ctx.fillStyle = nodeColor(n); ctx.fill();
       if (s.f.hub) { ctx.lineWidth = 1 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
       if (S.hover === n.id && !isF) { ctx.lineWidth = 1 / k; ctx.strokeStyle = 'rgba(217,222,232,0.8)'; ctx.stroke(); }
-      if (S.selected === n.id) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.2, 0, Math.PI * 2); ctx.lineWidth = 1.4 / k; ctx.strokeStyle = '#e8f6fc'; ctx.stroke(); }
+      if (S.selected === n.id) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.2 * zs(), 0, Math.PI * 2); ctx.lineWidth = 1.4 / k; ctx.strokeStyle = '#e8f6fc'; ctx.stroke(); }
       const p = S.pulse.get(n.id);
       if (p) {
         const age = (now - p) / 1000;
         if (age > 9) S.pulse.delete(n.id);
         else {
           const ph = (age % 1.2) / 1.2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 + ph * 14, 0, Math.PI * 2);
+          ctx.beginPath(); ctx.arc(n.x, n.y, r + (3 + ph * 14) * zs(), 0, Math.PI * 2);
           ctx.strokeStyle = `rgba(76,194,230,${0.9 * (1 - ph)})`; ctx.lineWidth = 1.4 / k; ctx.stroke();
         }
       }
@@ -368,7 +373,7 @@
       cx /= pts.length; cy /= pts.length;
       let rad = 0;
       for (const q of pts) rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy));
-      rad += 9;
+      rad += 9 * zs();
       const inFocus = !focus || pts.some((q) => focus.has(q.id));
       const col = TYPO_COLOR[c.typology] || COLORS.red;
       ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -378,21 +383,61 @@
       if (inFocus) halos.push({ c, cx, cy, rad, col });
     }
 
-    // account labels (world space)
+    // account labels: placed in screen space, highest priority first, never overlapping each other
     ctx.font = `${10 / k}px IBM Plex Mono, monospace`;
     ctx.textBaseline = 'middle';
-    for (const n of nodes) {
-      if (masked(n)) continue;
-      const s = S.res.scores.get(n.id);
-      const isF = flagged.has(n.id);
-      const show = S.selected === n.id || (focus && focus.has(n.id) && (isF || k > 1.3)) || (!focus && k > 2.2 && isF) || (!focus && k > 1.4 && s.f.hub && n.r > 6.5);
-      if (!show) continue;
-      ctx.fillStyle = s.f.hub && !isF ? 'rgba(143,230,240,0.85)' : 'rgba(217,222,232,0.92)';
-      const txt = n.id + (isF ? ` · ${s.score}` : '');
-      const tw = ctx.measureText(txt).width, off = drawR(n, isF) + 4 / k;
-      const flip = W / 2 + transform.x + (n.x + off + tw) * k > W - 12;
-      ctx.textAlign = flip ? 'right' : 'left';
-      ctx.fillText(txt, flip ? n.x - off : n.x + off, n.y);
+    {
+      const cand = [];
+      for (const n of nodes) {
+        if (masked(n)) continue;
+        const s = S.res.scores.get(n.id);
+        const isF = flagged.has(n.id);
+        const show = S.selected === n.id || (focus && focus.has(n.id) && (isF || k > 1.3)) || (!focus && k > 2.2 && isF) || (!focus && k > 1.4 && s.f.hub && n.r > 6.5);
+        if (!show) continue;
+        const pri = (S.selected === n.id ? 1e6 : 0) + (S.hover === n.id ? 5e5 : 0) + (isF ? 1000 : 0) + s.score;
+        cand.push({ n, s, isF, pri });
+      }
+      cand.sort((a, b) => b.pri - a.pri);
+      const placed = [], fs = 10, pad = 2;
+      const hit = (b) => placed.some((q) => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+      // node discs count as obstacles too, so labels don't sit on top of other accounts
+      const discs = cand.map((c) => {
+        const sx = W / 2 + transform.x + c.n.x * k, sy = H / 2 + transform.y + c.n.y * k, rr = drawR(c.n, c.isF) * k;
+        return { x0: sx - rr, x1: sx + rr, y0: sy - rr, y1: sy + rr, id: c.n.id };
+      });
+      const onDisc = (b, id) => discs.some((q) => q.id !== id && b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+      for (const c of cand) {
+        const { n, s, isF } = c;
+        const txt = n.id + (isF ? ` · ${s.score}` : '');
+        const tw = ctx.measureText(txt).width * k; // screen px
+        const sx = W / 2 + transform.x + n.x * k, sy = H / 2 + transform.y + n.y * k;
+        const off = drawR(n, isF) * k + 4;
+        const opts = [
+          { x: sx + off, y: sy, a: 'left' },
+          { x: sx - off, y: sy, a: 'right' },
+          { x: sx, y: sy - off - fs / 2, a: 'center' },
+          { x: sx, y: sy + off + fs / 2, a: 'center' },
+        ];
+        const forced = S.selected === n.id || S.hover === n.id;
+        let pick = null;
+        for (const o of opts) {
+          const x0 = o.a === 'left' ? o.x : o.a === 'right' ? o.x - tw : o.x - tw / 2;
+          const b = { x0: x0 - pad, x1: x0 + tw + pad, y0: o.y - fs / 2 - pad, y1: o.y + fs / 2 + pad };
+          if (b.x1 > W - 8 || b.x0 < 8) continue; // stay inside the canvas, clear of the inspector edge
+          if (hit(b) || onDisc(b, n.id)) continue;
+          pick = { o, b }; break;
+        }
+        if (!pick && forced) {
+          const o = sx + off + tw > W - 8 ? opts[1] : opts[0];
+          const x0 = o.a === 'left' ? o.x : o.x - tw;
+          pick = { o, b: { x0, x1: x0 + tw, y0: o.y - fs / 2, y1: o.y + fs / 2 } };
+        }
+        if (!pick) continue;
+        placed.push(pick.b);
+        ctx.fillStyle = s.f.hub && !isF ? 'rgba(143,230,240,0.85)' : 'rgba(217,222,232,0.92)';
+        ctx.textAlign = pick.o.a;
+        ctx.fillText(txt, (pick.o.x - W / 2 - transform.x) / k, (pick.o.y - H / 2 - transform.y) / k);
+      }
       ctx.textAlign = 'left';
     }
 

@@ -57,6 +57,7 @@
   const STRUCT_LO = 45000, STRUCT_HI = 50000; // just under a ₹50,000 reporting line
 
   const REASONS = {
+    G1: { label: 'Graph neural network', desc: 'GraphSAGE model (PyTorch Geometric) trained on synthetic graphs flags the account from its neighbourhood' },
     R1: { label: 'Rapid pass-through', desc: 'Most inflow leaves again within hours' },
     R2: { label: 'Fan-in → fan-out', desc: 'Large credits from many senders, split onward' },
     R3: { label: 'Cross-bank hops', desc: 'Outflow mostly routed to other banks' },
@@ -687,8 +688,80 @@
     return list;
   }
 
-  function run(data, threshold = 50, scope = 'consortium') {
+
+  // numeric feature vector shared by the trained GNN (Python) and its in-browser inference (JS)
+  const FEATURES = ['inAmt', 'outAmt', 'inCnt', 'outCnt', 'uniqIn', 'uniqOut', 'largeIn', 'passRatio', 'fastShare', 'fast24',
+    'medianDwell', 'crossShare', 'cashShare', 'structCount', 'velocity', 'age', 'collectionHub', 'disburseHub', 'inCycle', 'medianIn', 'medianOut'];
+  const L = (v) => Math.log1p(Math.max(0, v || 0));
+  function featureVector(f) {
+    return [L(f.inAmt) / 15, L(f.outAmt) / 15, L(f.inCnt) / 6, L(f.outCnt) / 6, L(f.uniqIn) / 5, L(f.uniqOut) / 5, L(f.largeIn) / 4,
+      Math.min(1.2, f.passRatio), f.fastShare, f.fast24, f.medianDwell == null ? 1 : Math.min(1, L(f.medianDwell) / 6),
+      f.crossShare, Math.min(1.2, f.cashShare), L(f.structCount) / 3, L(f.velocity) / 16, L(f.age) / 8,
+      f.collectionHub ? 1 : 0, f.disburseHub ? 1 : 0, f.inCycle ? 1 : 0, L(f.medianIn) / 12, L(f.medianOut) / 12];
+  }
+  // graph tensors for ML: scored accounts, features, directed money-flow edges (src -> dst), labels
+  function graphTensors(data, scores, local = false) {
+    const ids = [...scores.keys()];
+    const idx = new Map(ids.map((id, i) => [id, i]));
+    const x = ids.map((id) => featureVector(scores.get(id).f));
+    const seen = new Set(), src = [], dst = [];
+    for (const t of data.txns) {
+      const a = idx.get(t.src), b = idx.get(t.dst);
+      if (a === undefined || b === undefined || a === b) continue;
+      if (local && data.byId.get(t.src).bank !== data.byId.get(t.dst).bank) continue;
+      const k = a * 100000 + b;
+      if (seen.has(k)) continue;
+      seen.add(k); src.push(a); dst.push(b);
+    }
+    const y = ids.map((id) => data.byId.get(id).label || 0);
+    const hub = ids.map((id) => (scores.get(id).f.hub ? 1 : 0));
+    const rule = ids.map((id) => scores.get(id).score);
+    const ringType = new Map(data.rings.map((r) => [r.id, r.type]));
+    const ring = ids.map((id) => ringType.get(data.byId.get(id).ring) || null);
+    return { ids, x, src, dst, y, hub, rule, ring };
+  }
+
+  // in-browser inference for the GraphSAGE model trained with PyTorch Geometric (ml/train.py -> public/model/gnn.json)
+  function gnnPredict(model, data, scores, local = false) {
+    const g = graphTensors(data, scores, local);
+    const W = model.weights;
+    const n = g.ids.length;
+    let x = g.x.map((v, i) => (model.with_rule ? v.concat([g.rule[i] / 100]) : v));
+    const inN = Array.from({ length: n }, () => []), outN = Array.from({ length: n }, () => []);
+    for (let k = 0; k < g.src.length; k++) { inN[g.dst[k]].push(g.src[k]); outN[g.src[k]].push(g.dst[k]); }
+    const mean = (h, nb) => { const d = h[0].length; const m = new Array(d).fill(0); if (!nb.length) return m; for (const j of nb) for (let c = 0; c < d; c++) m[c] += h[j][c]; for (let c = 0; c < d; c++) m[c] /= nb.length; return m; };
+    const lin = (w, b, v) => w.map((row, r) => row.reduce((s, wv, c) => s + wv * v[c], b ? b[r] : 0));
+    const layer = (h, a, bName) => h.map((hi, i) => {
+      const s = lin(W[a + '.lin_l.weight'], W[a + '.lin_l.bias'], mean(h, inN[i]));
+      const r = lin(W[a + '.lin_r.weight'], null, hi);
+      const o = lin(W[bName + '.lin_l.weight'], W[bName + '.lin_l.bias'], mean(h, outN[i]));
+      return s.map((v, c) => Math.max(0, v + r[c] + o[c]));
+    });
+    const h1 = layer(x, 'in1', 'out1');
+    const h2 = layer(h1, 'in2', 'out2');
+    const out = new Map();
+    h2.forEach((h, i) => { const z = lin(W['head.weight'], W['head.bias'], h)[0]; out.set(g.ids[i], 1 / (1 + Math.exp(-z))); });
+    return out;
+  }
+
+  // blend: the GNN can raise a score (reason G1) but never lowers what the reason codes found
+  function applyGnn(model, data, scores, scope) {
+    const p = gnnPredict(model, data, scores, scope === 'bank');
+    for (const s of scores.values()) {
+      const prob = p.get(s.id) || 0;
+      s.gnn = prob; s.ruleScore = s.score;
+      const g = Math.round(Math.min(1, (prob * 0.5) / model.threshold) * 100);
+      if (g > s.score) {
+        s.reasons.push({ code: 'G1', pts: g - s.score, detail: `Graph neural network rates it ${pct(prob)} mule-like from its money-flow neighbourhood` });
+        s.reasons.sort((a, b) => b.pts - a.pts);
+        s.score = g;
+      }
+    }
+  }
+
+  function run(data, threshold = 50, scope = 'consortium', opts = {}) {
     const scores = score(data, scope);
+    if (opts.gnn) applyGnn(opts.gnn, data, scores, scope);
     const flagged = flaggedAt(scores, threshold);
     const cl = clusters(data, scores, flagged, scope);
     const metrics = evaluate(data, flagged);
@@ -705,8 +778,8 @@
       mapped += Math.max(...Object.values(counts)) / r.members.length;
     }
     metrics.ringMapping = ringsWith ? mapped / data.rings.length : 0;
-    return { scope, scores, flagged, metrics, baseline: evaluate(data, baseline(data, scores)), curve: prCurve(data, scores), clusters: cl };
+    return { scope, model: opts.gnn ? 'gnn' : 'rules', scores, flagged, metrics, baseline: evaluate(data, baseline(data, scores)), curve: prCurve(data, scores), clusters: cl };
   }
 
-  return { generate, injectRing, score, run, evaluate, flaggedAt, clusters, prCurve, baseline, BANKS, BANK_BY_CODE, REASONS, HOURS };
+  return { generate, injectRing, score, run, featureVector, graphTensors, gnnPredict, FEATURES, evaluate, flaggedAt, clusters, prCurve, baseline, BANKS, BANK_BY_CODE, REASONS, HOURS };
 });

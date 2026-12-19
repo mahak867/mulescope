@@ -380,7 +380,7 @@
       ctx.globalAlpha = inFocus ? 0.5 : 0.1;
       ctx.strokeStyle = col; ctx.lineWidth = 0.7 / k; ctx.setLineDash([2 / k, 3 / k]); ctx.stroke(); ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      if (inFocus) halos.push({ c, cx, cy, rad, col });
+      if (inFocus) halos.push({ c, cx, cy, rad, col, pts });
     }
 
     // account labels: placed in screen space, highest priority first, never overlapping each other
@@ -441,17 +441,49 @@
       ctx.textAlign = 'left';
     }
 
-    // cluster tags (screen space so they stay crisp at any zoom)
+    // cluster tags (screen space): compact "C9 · 5" at rest, full callout for the active cluster,
+    // greedy collision avoidance against other tags with a short leader line when a tag is nudged
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.font = '500 10px IBM Plex Mono, monospace';
-    for (const h of halos) {
-      const sx = W / 2 + transform.x + h.cx * k, sy = H / 2 + transform.y + (h.cy - h.rad) * k;
-      if (sx < -80 || sx > W + 80 || sy < -20 || sy > H + 20) continue;
-      const label = `${h.c.name} // ${h.c.typology.toUpperCase()} · ${h.c.size}`;
-      const w = ctx.measureText(label).width + 10;
-      ctx.fillStyle = 'rgba(8,10,15,0.85)'; ctx.fillRect(sx - w / 2, sy - 16, w, 14);
-      ctx.strokeStyle = h.col; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.strokeRect(sx - w / 2 + 0.5, sy - 15.5, w - 1, 13); ctx.globalAlpha = 1;
-      ctx.fillStyle = h.col; ctx.textBaseline = 'middle'; ctx.fillText(label, sx - w / 2 + 5, sy - 9);
+    ctx.textBaseline = 'middle';
+    {
+      const hoverC = S.hover && S.res.flagged.has(S.hover) ? clusterOf(S.hover) : null;
+      const selC = S.selected && S.res.flagged.has(S.selected) ? clusterOf(S.selected) : null;
+      const trailIds = S.trail ? new Set(S.trail.links.flatMap((l) => [l.source.id, l.target.id])) : null;
+      const isActive = (h) => (hoverC && hoverC.name === h.c.name) || (selC && selC.name === h.c.name) ||
+        (trailIds && h.pts.some((q) => trailIds.has(q.id))) ||
+        (focus && S.focus.size <= 40 && h.pts.some((q) => focus.has(q.id)));
+      const items = halos.map((h) => {
+        const active = isActive(h);
+        const label = active ? `${h.c.name} // ${h.c.typology.toUpperCase()} · ${h.c.size}` : `${h.c.name} · ${h.c.size}`;
+        const ax = W / 2 + transform.x + h.cx * k, ay = H / 2 + transform.y + (h.cy - h.rad) * k;
+        return { h, active, label, ax, ay, w: ctx.measureText(label).width + 10 };
+      }).filter((it) => it.ax > -80 && it.ax < W + 80 && it.ay > -20 && it.ay < H + 20);
+      items.sort((a, b) => (b.active - a.active) || (b.h.c.size - a.h.c.size));
+      const boxes = [];
+      const overlaps = (b) => boxes.some((o) => b.x0 < o.x1 + 3 && b.x1 > o.x0 - 3 && b.y0 < o.y1 + 2 && b.y1 > o.y0 - 2);
+      const offs = [[0, 0], [0, -16], [0, 16], [0, -32], [0, 32], [-1, 0], [1, 0], [-1, -16], [1, -16], [-1, 16], [1, 16], [0, -48], [0, 48]];
+      for (const it of items) {
+        let pick = null;
+        for (const [fx, dy] of offs) {
+          const cx = it.ax + fx * (it.w + 6);
+          const b = { x0: cx - it.w / 2, x1: cx + it.w / 2, y0: it.ay - 16 + dy, y1: it.ay - 2 + dy };
+          if (b.y0 < 2 || b.y1 > H - 2) continue;
+          if (!overlaps(b)) { pick = b; break; }
+        }
+        if (!pick) { if (!it.active) continue; pick = { x0: it.ax - it.w / 2, x1: it.ax + it.w / 2, y0: it.ay - 16, y1: it.ay - 2 }; }
+        boxes.push(pick);
+        const col = it.h.col;
+        const mx = (pick.x0 + pick.x1) / 2, my = pick.y1;
+        if (Math.abs(mx - it.ax) > 2 || Math.abs(pick.y1 - (it.ay - 2)) > 2) {
+          ctx.beginPath(); ctx.moveTo(mx, pick.y1 > it.ay ? pick.y0 : my); ctx.lineTo(it.ax, it.ay);
+          ctx.strokeStyle = col; ctx.globalAlpha = 0.45; ctx.lineWidth = 0.8; ctx.stroke(); ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = 'rgba(8,10,15,0.88)'; ctx.fillRect(pick.x0, pick.y0, it.w, 14);
+        ctx.strokeStyle = col; ctx.globalAlpha = it.active ? 0.85 : 0.45; ctx.lineWidth = 1;
+        ctx.strokeRect(pick.x0 + 0.5, pick.y0 + 0.5, it.w - 1, 13); ctx.globalAlpha = it.active ? 1 : 0.8;
+        ctx.fillStyle = col; ctx.fillText(it.label, pick.x0 + 5, pick.y0 + 7); ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -568,7 +600,7 @@
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
-    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Flow pulses: on · <b>${n}</b> edges` : 'Flow pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet: ${S.magnet ? 'on' : 'off'}</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
+    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Pulses: on · <b>${n}</b>` : 'Pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
     $('#magnetBtn').onclick = () => { S.magnet = !S.magnet; renderTools(); };
     $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); renderTools(); };
     $('#fitBtn').onclick = () => fitTo(S.focus ? [...S.focus].map((id) => nodeById.get(id)).filter(Boolean) : nodes);
@@ -701,7 +733,7 @@
     const multi = S.res.clusters.filter((c) => c.size > 1).length;
     const bv = S.bv, rv = S.ringVis || { bank: 0, cons: 0 };
     const bvTag = bv ? `<span class="tag bvtag">Viewing as ${E.BANK_BY_CODE[S.bankView].name}: <b>${bv.accts}</b>/${bv.total} accounts · <b>${bv.mulesSeen}</b>/${bv.mules} mules in its book · <b>${bv.severedEdges.toLocaleString('en-IN')}</b> transfers severed · ring visibility <b>${pct(rv.bank)}</b> vs <b>${pct(rv.cons)}</b> shared</span>` : '';
-    $('#graphInfo').innerHTML = `<span class="tag">Force-directed · <b>${nodes.length}</b> accounts · <b>${links.length}</b> links</span><span class="tag">Clusters <b>${multi}</b></span><span class="tag">Zoom <b id="zoomPct">${Math.round(transform.k * 100)}%</b></span>${bvTag}`;
+    $('#graphInfo').innerHTML = `<span class="tag"><b>${nodes.length}</b> accounts · <b>${links.length}</b> links</span><span class="tag">Clusters <b>${multi}</b></span><span class="tag">Zoom <b id="zoomPct">${Math.round(transform.k * 100)}%</b></span>${bvTag}`;
   }
 
   function renderLegend() {

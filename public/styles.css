@@ -320,3 +320,15 @@ code { font-family: var(--mono); }
 .pa-evidence { margin-top: 6px; border-top: 1px dashed var(--line, #2a3442); padding-top: 5px; }
 .pa-evidence-title { font: 600 9px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin-bottom: 3px; }
 .pa-evidence-list { margin: 0; padding-left: 14px; font-size: 10.5px; color: var(--dim); line-height: 1.45; }
+
+/* HUD: info tags on the left, tools on the right, never overlapping; tools wrap onto a second row */
+.overlay.tl { right: auto; max-width: calc(50% - 16px); }
+.overlay.tr { left: auto; max-width: calc(50% - 16px); row-gap: 5px; }
+.overlay .tag { white-space: nowrap; }
+/* timeline header: one crisp line */
+.dock-h { gap: 10px; white-space: nowrap; overflow: hidden; }
+.dock-h > span { white-space: nowrap; flex: none; }
+.dock-legend { gap: 4px; }
+.dock-legend .sw { margin-left: 4px; }
+.dock-ctl { margin-left: auto; }
+.dock-ctl b { min-width: 0; }

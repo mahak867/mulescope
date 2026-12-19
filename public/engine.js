@@ -76,6 +76,7 @@
     const nCustomers = opts.customers ?? 420;
     const nMerchants = opts.merchants ?? 26;
     const nRings = opts.rings ?? 8;
+    const ev = Math.max(0, Math.min(3, opts.evasion || 0)); // red-team level: how hard the mules try to look normal
 
     const accounts = [];
     const byId = new Map();
@@ -266,11 +267,11 @@
       c.role = 'remitter';
     }
 
-    const gen = { rng, accounts, byId, txns, rings, customers, ATM, CASHDEP, OFFRAMP, EXT_CORP, acct, tx, otherBank, payrolls, pickMerchant };
+    const gen = { rng, accounts, byId, txns, rings, customers, ATM, CASHDEP, OFFRAMP, EXT_CORP, acct, tx, otherBank, payrolls, pickMerchant, ev };
     const types = ['collector', 'layering', 'collector', 'smurf', 'cycle', 'layering', 'collector', 'collector', 'cycle', 'smurf'];
     for (let i = 0; i < nRings; i++) plantRing(gen, types[i % types.length]);
 
-    return finalize({ seed, accounts, txns, rings });
+    return finalize({ seed, accounts, txns, rings, evasion: ev });
   }
 
   function finalize(d) {
@@ -283,17 +284,21 @@
   // planted suspicious typologies (all labelled 1)
   function plantRing(gen, type) {
     const { rng, customers, ATM, CASHDEP, OFFRAMP, EXT_CORP, acct, tx, otherBank, rings, payrolls, pickMerchant } = gen;
+    // red-team knobs (0 = naive mules, 3 = mules that know the rules): wait longer, look more normal,
+    // keep part of the money, stay under the reporting band, let loops leak value
+    const ev = gen.ev || 0;
+    const keep = ev >= 2 ? () => rng.uni(0.62, 0.8) : () => 1;
     const ringId = 'R' + (rings.length + 1);
     const members = [];
     // rented accounts: ~40% of mules also look like ordinary people (salary + everyday spending)
     const camouflage = (a) => {
-      if (!rng.chance(0.4)) return;
+      if (!rng.chance(Math.min(0.95, 0.4 + 0.2 * ev))) return;
       if (payrolls && payrolls.length && rng.chance(0.6)) tx(rng.pick(payrolls), a, rng.logn(30000, 0.4), rng.uni(24, 34), 'salary');
       else tx(rng.pick(customers), a, rng.logn(9000, 0.6), rng.uni(24, 200), 'p2p');
-      for (let k = 0; k < rng.int(6, 14); k++) tx(a, pickMerchant ? pickMerchant() : rng.pick(customers), rng.logn(700, 0.8), rng.uni(30, HOURS), 'purchase');
+      for (let k = 0; k < rng.int(6, 14) * (1 + ev); k++) tx(a, pickMerchant ? pickMerchant() : rng.pick(customers), rng.logn(700, 0.8), rng.uni(30, HOURS), 'purchase');
     };
     const mule = (role, o = {}) => { const a = acct('mule', { label: 1, ring: ringId, role, ...o }); members.push(a.id); camouflage(a); return a; };
-    const slow = rng.chance(0.35) ? 4 : 1; // some rings deliberately wait longer between hops
+    const slow = (rng.chance(0.35) ? 4 : 1) * (1 + 2 * ev); // some rings deliberately wait longer between hops
     const victimsOf = (n) => rng.shuffle(customers.filter((c) => !c.role).slice()).slice(0, n);
     const cashOut = (a, amt, t) => {
       if (rng.chance(0.5)) {
@@ -315,7 +320,7 @@
         const c = rng.pick(collectors);
         tx(v, c, amt, t0, 'victim payment');
         let t1 = t0 + rng.uni(0.3, 5) * slow;
-        const fwd = amt * rng.uni(0.88, 0.97);
+        const fwd = amt * rng.uni(0.88, 0.97) * keep();
         const parts = rng.chance(0.5) ? 2 : 1;
         for (let p = 0; p < parts; p++) {
           const l = rng.pick(layers);
@@ -323,7 +328,7 @@
           tx(c, l, a, t1, 'transfer');
           const t2 = t1 + rng.uni(0.5, 6) * slow;
           const co = rng.pick(cashouts);
-          const a2 = a * rng.uni(0.9, 0.98);
+          const a2 = a * rng.uni(0.9, 0.98) * keep();
           if (sleeper && rng.chance(0.12)) {
             tx(l, sleeper, a2, t2, 'transfer');
             tx(sleeper, co, a2 * 0.98, t2 + rng.uni(1, 8), 'transfer');
@@ -349,7 +354,7 @@
         }
         let prev = source;
         for (const h of hops) {
-          t += rng.uni(0.4, 3) * slow; amt *= rng.uni(0.97, 0.995);
+          t += rng.uni(0.4, 3) * slow; amt *= rng.uni(0.97, 0.995) * keep();
           tx(prev, h, amt, t, 'transfer'); prev = h;
         }
         cashOut(prev, amt * rng.uni(0.85, 1), t + rng.uni(0.5, 4));
@@ -364,8 +369,8 @@
       const laps = rng.int(3, 5);
       for (let lap = 0; lap < laps; lap++) {
         for (let i = 0; i < k; i++) {
-          t += rng.uni(2, 24);
-          amt *= rng.uni(0.98, 1.0);
+          t += rng.uni(2, 24) * (1 + ev);
+          amt *= ev >= 3 ? rng.uni(0.72, 0.84) : rng.uni(0.98, 1.0);
           tx(loop[i], loop[(i + 1) % k], amt, t, 'transfer');
         }
       }
@@ -377,9 +382,9 @@
       for (const s of smurfs) {
         for (let j = 0; j < rng.int(2, 3); j++) {
           const t = rng.uni(48, HOURS - 60);
-          const a = rng.uni(STRUCT_LO + 500, STRUCT_HI - 100);
+          const a = ev >= 2 ? rng.uni(28000, 43000) : rng.uni(STRUCT_LO + 500, STRUCT_HI - 100);
           tx(CASHDEP[s.bank], s, a, t, 'cash deposit');
-          const a2 = rng.uni(STRUCT_LO + 200, Math.min(a, STRUCT_HI - 50));
+          const a2 = ev >= 2 ? a * rng.uni(0.9, 0.99) : rng.uni(STRUCT_LO + 200, Math.min(a, STRUCT_HI - 50));
           const t2 = t + rng.uni(1, 8);
           tx(s, agg, a2, t2, 'transfer');
           total += a2; lastT = Math.max(lastT, t2);
@@ -421,7 +426,7 @@
     const customers = accounts.filter((a) => a.kind === 'customer' && !a.role && a.age > 100);
     const payrolls = accounts.filter((a) => a.kind === 'payroll');
     const merchants = accounts.filter((a) => a.kind === 'merchant');
-    const gen = { rng, customers, ATM, CASHDEP, OFFRAMP: byId.get('EXT-OFFRAMP'), EXT_CORP: byId.get('EXT-CORP'), acct, tx, otherBank, rings: data.rings, payrolls, pickMerchant: () => rng.pick(merchants) };
+    const gen = { rng, customers, ATM, CASHDEP, OFFRAMP: byId.get('EXT-OFFRAMP'), EXT_CORP: byId.get('EXT-CORP'), acct, tx, otherBank, rings: data.rings, payrolls, pickMerchant: () => rng.pick(merchants), ev: data.evasion || 0 };
     return plantRing(gen, type || 'collector');
   }
 

@@ -184,6 +184,8 @@ Freezing every account that received a slice of fraud money locks out shopkeeper
 - **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
 
 Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+
+Each action also carries its **legal basis**, following the Rajasthan High Court's order in SB Civil Writ Petition 2679/2026 (20 Aug 2026, [Moneylife report](https://www.moneylife.in/article/no-blanket-freezing-of-bank-accounts-in-cybercrime-cases-rajasthan-hc-sets-rules/81455.html)) and the MHA SOP of 2 Jan 2026: a lien on the disputed amount by default; a full freeze only with a recorded ground (deliberate mule, repeated suspicious credits passed on, or funds that cannot be segregated); a review day within 30 days; and a grievance route by electronic or video means. The ground, review day and the holder's rights appear in the Inspector and in section 5 of the appeal pack. 119 accounts that a freeze-everything policy would lock stay operational.
 ## Live stream with investigator feedback
 
 Press **Live** in the *Temporal flow* dock to watch the 30-day ledger arrive as traffic (about 48 s at 1x; 2x and 4x, pause and single-step are available). `public/stream.js` (`window.MuleStream`) re-runs the unchanged engine every 6 simulated hours on the transactions seen so far and emits time-stamped events: an alert when an account first crosses the threshold, and a notice when a new multi-account network forms. The graph shows only accounts and links seen so far, new alerts pulse (not under reduced motion), and the dock shows the simulated clock, transactions seen, alerts raised, active alerts and money flagged. **Exit live** puts back the normal full-data view.
@@ -200,12 +202,37 @@ Tests: `node scripts/test_stream.js` (end state equals the full run, events are 
 
 Format support credits: IBM AMLworld synthetic transactions (Altman et al., [arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) for the column layout, and PaySim (Lopez-Rojas et al., 2016) for its column names. No rows from either dataset are included.
 
+## Investigator queue metrics
+
+Investigators work a queue from the top, so the Metrics tab reports precision and recall in the top 25, 50 and 100 alerts, the way the RBIH NFPC study scores mule detectors ([arXiv 2610.21314](https://arxiv.org/abs/2610.21314)). That study's real Indian bank data has a 2.6% mule rate; our generator plants about 10%. The queue box therefore also reweights innocent accounts to 2.6%: across 20 unseen datasets, precision at threshold 50 is 95.8% as generated and **84.0% ± 4.3 at the real-world rate**. Top 50 alerts: 100% precision. Scoring is unchanged (`public/queue.js`, `scripts/queue_stats.js`).
+
+## Grounded copilot
+
+Every Copilot answer is checked in the browser: each reason code and account it cites must appear in the graph facts the tools returned, or the answer is marked not grounded. This follows the citation constraint in [arXiv 2607.17586](https://arxiv.org/abs/2607.17586), where grounded alert narratives lifted analyst yield from 61% to 89%. Analysts rate each answer 👍 or 👎; ratings stay in the browser.
+
+## Use MuleScope from Claude or any AI agent (MCP)
+
+`mcp/server.js` is a zero-dependency [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It runs the same engine as the site, read-only, on synthetic data. Seven tools: `get_metrics`, `list_alerts`, `list_rings`, `explain_account` (reasons plus what-if), `draft_sar`, `freeze_plan` (with legal basis and appeal pack) and `run_redteam`.
+
+```bash
+claude mcp add mulescope -- node /path/to/mulescope/mcp/server.js
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "mulescope": { "command": "node", "args": ["/path/to/mulescope/mcp/server.js"] } } }
+```
+
+Then ask: "List today's rings", "Why is EVR-7288 flagged?", "Draft a SAR for cluster C1". `node scripts/test_mcp.js` checks the protocol and every tool.
+
 ## Run locally
 
 ```bash
 npx serve public          # open http://localhost:3000
 npm test                  # quality gate
 npm run eval              # metrics across 20 unseen seeds
+npm run mcp               # MCP server over stdio
 ```
 
 ## Project layout

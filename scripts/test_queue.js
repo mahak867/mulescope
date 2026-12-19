@@ -1,0 +1,10 @@
+const assert = require('assert');
+const E = require('../public/engine.js'); const Q = require('../public/queue.js');
+const d = E.generate({ seed: 2029 }); const r = E.run(d, 50, 'consortium', { gnn: require('../public/model/gnn.json') });
+const q = Q.compute(d, r.scores, 50);
+assert.strictEqual(q.top.map((t) => t.k).join(), '25,50,100');
+assert(q.top.every((t) => t.precision >= 0 && t.precision <= t.ceiling + 1e-9), 'precision under ceiling');
+assert.strictEqual(+(q.precision * 100).toFixed(1), 95.3);
+assert(q.precisionAtRate < q.precision && q.precisionAtRate > 0.5, 'reweighting lowers precision');
+assert.strictEqual(Q.atRate(10, 0, 10, 100, 0.026), 1);
+console.log('queue ok: top-k', q.top.map((t) => `${t.k}:${(t.precision * 100).toFixed(1)}`).join(' '), '| at 2.6%:', (q.precisionAtRate * 100).toFixed(1));

@@ -13,7 +13,7 @@
   const RING_TYPES = ['collector', 'layering', 'smurf', 'cycle'];
 
   const S = {
-    seed: 2029, th: 50, scope: 'consortium', view: 'risk',
+    seed: 2029, th: 50, scope: 'consortium', view: 'risk', model: 'gnn', models: null,
     data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
     pulse: new Map(), injectCount: 0,
   };
@@ -29,9 +29,13 @@
   }
   function rescore() {
     const t0 = performance.now();
-    S.res = E.run(S.data, S.th, S.scope);
+    const useGnn = S.model === 'gnn' && S.models;
+    const opt = (scope) => (useGnn ? { gnn: S.models[scope] } : {});
+    S.res = E.run(S.data, S.th, S.scope, opt(S.scope));
     S.lastMs = performance.now() - t0;
-    S.other = E.run(S.data, S.th, S.scope === 'bank' ? 'consortium' : 'bank');
+    const otherScope = S.scope === 'bank' ? 'consortium' : 'bank';
+    S.other = E.run(S.data, S.th, otherScope, opt(otherScope));
+    S.alt = S.models ? E.run(S.data, S.th, S.scope, useGnn ? {} : { gnn: S.models[S.scope] }) : null;
   }
 
   // ---------- graph ----------
@@ -347,6 +351,16 @@
       </table>
       <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>
 
+      ${S.alt ? (() => { const g = S.model === 'gnn' ? m : S.alt.metrics, r = S.model === 'gnn' ? S.alt.metrics : m; return `
+      <h3>Reason codes vs + graph neural network</h3>
+      <table class="compare">
+        <tr><th></th><th>Rules only</th><th>Rules + GNN</th></tr>
+        <tr><td>Recall</td><td>${pct(r.recall)}</td><td class="us">${pct(g.recall)}</td></tr>
+        <tr><td>Precision</td><td>${pct(r.precision)}</td><td class="us">${pct(g.precision)}</td></tr>
+        <tr><td>False positives</td><td>${r.fp}</td><td class="us">${g.fp}</td></tr>
+      </table>
+      <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`; })() : ''}
+
       <h3>Precision / recall by threshold</h3>
       <div class="chart">${curveSvg(S.res.curve)}</div>
     `;
@@ -357,6 +371,48 @@
     return `background:${c}22;color:${sc >= S.th - 15 ? c : 'var(--muted)'};border:1px solid ${c}66`;
   }
 
+
+  // ---------- investigator case file (one ring, printable, no data leaves the browser) ----------
+  function openCaseFile(c) {
+    const mem = new Set(c.members);
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const inside = S.data.txns.filter((x) => mem.has(x.src) && mem.has(x.dst)).sort((a, b) => a.t - b.t);
+    const entering = S.data.txns.filter((x) => !mem.has(x.src) && mem.has(x.dst) && !S.data.byId.get(x.src).system);
+    const exiting = S.data.txns.filter((x) => mem.has(x.src) && !mem.has(x.dst));
+    const cashOut = exiting.filter((x) => { const d = S.data.byId.get(x.dst); return d.system && (d.kind === 'atm' || d.id === 'EXT-OFFRAMP'); });
+    const sum = (arr) => arr.reduce((t, x) => t + x.amt, 0);
+    const all = [...inside, ...entering, ...exiting];
+    const t0 = Math.min(...all.map((x) => x.t)), t1 = Math.max(...all.map((x) => x.t));
+    const role = (id) => {
+      const f = S.res.scores.get(id).f;
+      if (f.cashShare >= 0.5) return 'Cash-out';
+      const extIn = entering.filter((x) => x.dst === id).length;
+      if (extIn >= 3) return 'Collector';
+      return 'Layer / pass-through';
+    };
+    const rows = c.members.map((id) => S.res.scores.get(id)).sort((a, b) => b.score - a.score).map((s) => `<tr><td><b>${s.id}</b></td><td>${esc(E.BANK_BY_CODE[S.data.byId.get(s.id).bank].name)}</td><td>${role(s.id)}</td><td>${S.data.byId.get(s.id).age} d</td><td class="n">${s.score}</td><td>${s.reasons.filter((r) => r.pts > 0).slice(0, 3).map((r) => `<div><code>${r.code}</code> ${esc(r.detail)}</div>`).join('')}</td></tr>`).join('');
+    const trail = inside.slice(0, 60).map((x) => `<tr><td>${when(x.t)}</td><td>${x.src}</td><td>→</td><td>${x.dst}</td><td class="n">${inr(x.amt)}</td></tr>`).join('');
+    const banks = c.banks.map((b) => E.BANK_BY_CODE[b].name);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Case file ${c.name}</title><style>
+      body{font:13px/1.5 'IBM Plex Mono',ui-monospace,monospace;color:#16182a;max-width:960px;margin:32px auto;padding:0 24px}
+      h1{font:700 26px Syne,system-ui,sans-serif;margin:0}h2{font:700 15px Syne,system-ui,sans-serif;margin:26px 0 8px;border-bottom:2px solid #5350D1;padding-bottom:4px}
+      .sub{color:#666}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}.grid div{border:1px solid #ddd;border-radius:8px;padding:10px}.grid b{display:block;font-size:18px}
+      table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #eee;padding:6px 6px;text-align:left;vertical-align:top}th{font-size:11px;text-transform:uppercase;color:#777}
+      .n{text-align:right;font-weight:600}code{background:#eeeefb;color:#3b38b8;padding:0 4px;border-radius:4px}ol li{margin:4px 0}.note{color:#777;font-size:11px;margin-top:30px}
+      @media print{button{display:none}}</style></head><body>
+      <button onclick="print()" style="float:right;padding:8px 14px;border-radius:8px;border:1px solid #5350D1;background:#5350D1;color:#fff;cursor:pointer">Print / save PDF</button>
+      <h1>Case file · ${c.name}</h1><div class="sub">Suspected ${esc(c.typology)} network · generated by MuleScope · synthetic data · dataset seed ${S.seed}</div>
+      <div class="grid"><div><span>Accounts</span><b>${c.size}</b></div><div><span>Banks involved</span><b>${c.banks.length}</b></div><div><span>Value entering</span><b>${inrShort(sum(entering))}</b></div><div><span>Cashed out</span><b>${inrShort(sum(cashOut))}</b></div></div>
+      <h2>Summary</h2><p>${c.size} accounts across ${esc(banks.join(', '))} moved ${inrShort(c.value)} between each other from ${when(t0)} to ${when(t1)} (${Math.max(1, Math.round((t1 - t0) / 24))} day window). ${entering.length} inbound payments from ${new Set(entering.map((x) => x.src)).size} outside accounts entered the network, and ${pct(sum(cashOut) / Math.max(1, sum(entering)))} of that value left as ATM or off-ramp withdrawals.</p>
+      <h2>Accounts and reasons</h2><table><tr><th>Account</th><th>Bank</th><th>Likely role</th><th>Age</th><th class="n">Score</th><th>Top reasons</th></tr>${rows}</table>
+      <h2>Money trail inside the network${inside.length > 60 ? ` (first 60 of ${inside.length})` : ''}</h2><table><tr><th>When</th><th>From</th><th></th><th>To</th><th class="n">Amount</th></tr>${trail}</table>
+      <h2>Suggested next steps</h2><ol><li>Place a debit hold on the highest-scoring accounts pending review at each bank listed.</li><li>Request KYC and device records for the collector and cash-out accounts from ${esc(banks.join(', '))}.</li><li>Trace the ${new Set(entering.map((x) => x.src)).size} paying accounts as possible victims and contact them.</li><li>Prepare a suspicious transaction report with this file attached.</li></ol>
+      <div class="note">All accounts and transactions are synthetic. Scores and reasons come from MuleScope's reason-code engine${S.model === 'gnn' && S.models ? ' and its GraphSAGE model' : ''}; they support, not replace, an analyst's judgement.</div></body></html>`;
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const w = window.open(url, '_blank');
+    if (!w) { const a = document.createElement('a'); a.href = url; a.download = `mulescope-case-${c.name}.html`; a.click(); }
+  }
+
   function renderClusters() {
     const multi = S.res.clusters.filter((c) => c.size > 1);
     const singles = S.res.clusters.filter((c) => c.size === 1);
@@ -365,13 +421,14 @@
       <div class="card" data-cl="${c.id}">
         <div class="top"><span class="name">${c.name} · ${c.typology}</span><span class="scorepill" style="${scoreStyle(c.maxScore)}">${c.maxScore}</span></div>
         <div class="meta">${c.size} accounts · ${c.banks.length} bank${c.banks.length > 1 ? 's' : ''} · ${inrShort(c.value)} moved inside</div>
-        <div>${c.banks.map((b) => `<span class="chip">${b}</span>`).join('')}${c.truthRing ? `<span class="chip t">truth: ${c.truthRing} · ${Math.round(c.purity * 100)}% pure</span>` : '<span class="chip" style="color:var(--amber)">no planted ring</span>'}</div>
+        <div>${c.banks.map((b) => `<span class="chip">${b}</span>`).join('')}${c.truthRing ? `<span class="chip t">truth: ${c.truthRing} · ${Math.round(c.purity * 100)}% pure</span>` : '<span class="chip" style="color:var(--amber)">no planted ring</span>'}${c.size > 1 ? `<button class="casebtn" data-case="${c.id}">Case file ↗</button>` : ''}</div>
       </div>`;
     $('#tab-clusters').innerHTML = `
       <h3>Mule clusters (${multi.length})</h3>
       ${multi.map(card).join('') || '<p class="empty">No multi-account clusters at this threshold.</p>'}
       <h3>Isolated alerts (${singles.length})</h3>
       ${singles.map(card).join('') || '<p class="empty">None.</p>'}`;
+    $$('#tab-clusters .casebtn').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openCaseFile(S.res.clusters.find((x) => x.id === b.dataset.case)); }));
     $$('#tab-clusters .card').forEach((el) => {
       el.onclick = () => {
         const c = S.res.clusters.find((x) => x.id === el.dataset.cl);
@@ -422,13 +479,13 @@
     const label = (oid) => { const o = S.data.byId.get(oid); return o.system ? `<span style="color:var(--muted)">${o.name}</span>` : `<a data-go="${oid}">${oid}</a>`; };
     el.innerHTML = `
       <div class="insp-head">
-        <div><h2>${id}</h2><p>${E.BANK_BY_CODE[a.bank].name} · account age ${a.age} days</p>
+        <div><h2>${id}</h2><p>${E.BANK_BY_CODE[a.bank].name} · account age ${a.age} days${s.gnn != null ? ` · GNN ${Math.round(s.gnn * 100)}% mule-like` : ''}</p>
           ${c && c.size > 1 ? `<span class="chip r">${c.name} · ${c.typology}</span>` : ''}${f.hub ? '<span class="chip h">hub profile</span>' : ''}</div>
         <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
       <h3>Why this score</h3>
-      ${s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>'}
+      ${s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>'}
       <h3>Profile</h3>
       <div class="stats">
         <div><span>Inflow</span><b>${inrShort(f.inAmt)}</b></div>
@@ -448,6 +505,8 @@
     $('#tab-about').innerHTML = `<div class="about">
       <h3>What this is</h3>
       <p><b>Cross-bank mule network detection</b>. A synthetic 30-day ledger across six fictional banks, with legitimate hubs and planted mule rings, scored by an explainable graph engine that runs entirely in your browser.</p>
+      <h3>Two detectors, one score</h3>
+      <p><b>Reason codes</b> are transparent rules built from known laundering patterns. A <b>GraphSAGE</b> graph neural network, trained with PyTorch Geometric on 40 synthetic graphs (separate seeds), runs in the browser and looks at each account's money-flow neighbourhood. The GNN can only raise a score, so every alert keeps its reasons, and patterns the GNN never saw in training are still caught by the rules.</p>
       <h3>Planted typologies</h3>
       <ul><li><b>Collector fan-out</b>: scam victims pay new accounts that split and forward within hours, then cash out.</li>
       <li><b>Cross-bank layering</b>: a compromised account pushes funds through 4–6 banks, losing a small cut per hop.</li>
@@ -480,6 +539,14 @@
     toast(S.scope === 'bank'
       ? `<b>Single-bank view.</b> Each bank sees only its own book. Recall drops to ${pct(S.res.metrics.recall)} and rings fall apart.`
       : `<b>Consortium view.</b> Banks join the graph on pseudonymous tokens. Recall ${pct(S.res.metrics.recall)}, rings mapped end to end.`);
+  }));
+  $$('#modelSeg button').forEach((b) => (b.onclick = () => {
+    if (!S.models && b.dataset.model === 'gnn') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
+    $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    S.model = b.dataset.model; rescore(); renderAll(); relayout();
+    toast(S.model === 'gnn'
+      ? `<b>Rules + GNN.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Reason codes stay; the model adds G1 where its neighbourhood view sees a mule.`
+      : `<b>Rules only.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Every score is explained by reason codes alone.`);
   }));
   $$('#viewSeg button').forEach((b) => (b.onclick = () => {
     $$('#viewSeg button').forEach((x) => x.classList.toggle('on', x === b));
@@ -517,6 +584,8 @@
 
   window.addEventListener('resize', resize);
   resize();
-  load(S.seed);
-  requestAnimationFrame(draw);
+  Promise.all(['model/gnn.json', 'model/gnn-bank.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))))
+    .then(([consortium, bank]) => { S.models = { consortium, bank }; })
+    .catch(() => { S.model = 'rules'; $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x.dataset.model === 'rules')); })
+    .finally(() => { load(S.seed); requestAnimationFrame(draw); });
 })();

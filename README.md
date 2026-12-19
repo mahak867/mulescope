@@ -6,24 +6,47 @@ MuleScope finds money-mule networks that hide across several banks. It builds a 
 
 Everything runs in the browser. No backend, no API keys, no real data.
 
-## Results (threshold 50, 20 unseen seeds)
+## Results (threshold 50, 20 unseen datasets)
 
-| | MuleScope | Legacy volume rule | One bank alone |
+| | Rules + GNN (default) | Rules only | Legacy volume rule |
 |---|---|---|---|
-| Precision | **95.2%** (±1.5) | 11.1% | 92.5% |
-| Recall | **85.6%** (±5.8) | 29.6% | 53.7% |
-| False positives per dataset | **2.8** | 151 | – |
-| Merchant / payroll false positives | **0** | 71 | – |
-| Planted rings found | **99.4%** | – | – |
-| Ring members mapped into one cluster | **86.1%** | – | 15.5% |
+| Precision | **95.7%** | 95.2% | 11.1% |
+| Recall | **99.8%** | 85.6% | 29.6% |
+| False positives per dataset | **2.9** | 2.8 | 151 |
+| Merchant / payroll false positives | **0** | 0 | 71 |
+| Planted rings found | **100%** | 99.4% | – |
+| Ring members mapped into one cluster | **99.3%** | 86.1% | – |
 
-Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Weights were tuned on seed 2029 only; the numbers above come from seeds 101–120, which the rules never saw. Reproduce with `npm run eval`.
+**One bank alone** (same models, only that bank's own transactions): rules recall 53.7%; with its own GNN, recall rises to 99.1% but only **23%** of each ring is mapped together, against 99% with the shared graph. A single bank can spot its own suspicious accounts but cannot see the ring.
+
+Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Rule weights were tuned on seed 2029; the GNN trained on seeds 1–40 and picked its threshold on 41–50. All numbers come from seeds 101–120, which neither ever saw. Reproduce with `npm run eval` and `ml/train.py`.
+
+### Model benchmark (seeds 101–120)
+
+| Model | Precision | Recall | F1 | PR-AUC | FP / dataset |
+|---|---|---|---|---|---|
+| Reason-code rules | 0.952 | 0.855 | 0.901 | 0.967 | 2.75 |
+| PyOD Isolation Forest (unsupervised) | 0.337 | 0.901 | 0.490 | 0.292 | 113 |
+| MLP on account features (no graph) | 0.991 | 0.998 | 0.995 | 1.000 | 0.55 |
+| GraphSAGE (PyTorch Geometric) | 0.999 | 0.998 | 0.999 | 1.000 | 0.05 |
+| **Rules + GraphSAGE (shipped)** | 0.957 | 0.998 | 0.977 | 0.999 | 2.85 |
+
+**Mule patterns never seen in training** (train without one ring type, measure recall on it):
+
+| Unseen type | Rules | GraphSAGE alone | Rules + GraphSAGE |
+|---|---|---|---|
+| Collector fan-out | 82.8% | 98.6% | **98.6%** |
+| Cross-bank layering | 82.3% | 100% | **100%** |
+| Round-trip loop | 100% | 100% | **100%** |
+| Structuring / smurfing | 94.9% | **45.1%** | **99.4%** |
+
+Honest reading: supervised models score near-perfectly on held-out synthetic graphs, which mostly shows our generator's mules are learnable. The unseen-pattern test matters more: the GNN alone misses half of a laundering style it never saw, while the rules still catch it. That is why MuleScope blends them, and why the GNN can only raise a score, never remove a reason code.
 
 ## Why it matters
 
 - Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).
 - RBI launched **MuleHunter.AI** and asked banks to collaborate on mule detection, because a mule ring rarely lives inside one bank.
-- MuleScope shows the gap directly: a single bank alone catches about half the mules and almost never sees a whole ring. Joining the graph across banks lifts recall to ~86% and maps rings end to end.
+- MuleScope shows the gap directly: a single bank alone catches about half the mules and almost never sees a whole ring. Joining the graph across banks maps rings end to end.
 
 ## What is in the synthetic graph
 
@@ -52,8 +75,9 @@ Each account gets points from transparent signals, then a network pass:
 | R7 | Cash-out | Inflow drained via ATM or off-ramp |
 | R8 | Linked to risky cluster | Share of money flow with high-risk counterparties (graph propagation) |
 | H1 | Legitimate hub profile | Merchant / payroll-like behaviour reduces the score |
+| G1 | Graph neural network | GraphSAGE (PyTorch Geometric) rates the account mule-like from its money-flow neighbourhood; can only raise a score |
 
-Alerts above the threshold are grouped into clusters (connected components among flagged accounts) and labelled with a typology. Analysts can export a case file as CSV.
+Alerts above the threshold are grouped into clusters (connected components among flagged accounts) and labelled with a typology. Analysts can export alerts as CSV, and each cluster has a one-click printable case file: accounts with likely roles (collector, layer, cash-out), reasons, the money trail inside the ring, value in and cashed out, and suggested next steps.
 
 **Single bank vs consortium:** in single-bank mode, each bank only knows counterparties inside its own book, so cross-bank loops and network links disappear. In consortium mode, banks join the graph on pseudonymous account tokens (salted, keyed hashes), with amounts and timestamps only, no names or KYC.
 
@@ -86,7 +110,7 @@ scripts/test.js     CI quality gate
 
 ## Next steps
 
-Graph neural network (GNN) scorer trained on the synthetic graphs alongside the rules, streaming scoring on live UPI/IMPS events, privacy-preserving joins (private set intersection) between banks, analyst feedback loop to retune weights, and an API compatible with the I4C suspect registry.
+Temporal GNN over timestamped edges, adversarial mules that copy merchant behaviour, streaming scoring on live UPI/IMPS events, privacy-preserving joins (private set intersection) between banks, analyst feedback loop to retune weights, and an API compatible with the I4C suspect registry.
 
 All data is synthetic. Bank names are fictional.
 
@@ -97,7 +121,7 @@ All data is synthetic. Bank names are fictional.
 | [d3/d3](https://github.com/d3/d3) | 114k | Force-directed graph, zoom and charts in the demo (vendored, no CDN) |
 | [IBM-Labs/AMLSim](https://github.com/IBM-Labs/AMLSim) and IBM AMLworld ([arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) | 418 | Laundering typologies we plant: fan-in, fan-out, layering chains, cycles |
 | [safe-graph/graph-fraud-detection-papers](https://github.com/safe-graph/graph-fraud-detection-papers) | 1.9k | Survey of graph fraud methods behind the propagation and camouflage design |
-| [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric) | 24k | Planned GNN scorer (next step), following IBM's Multi-GNN work |
-| [yzhao062/pyod](https://github.com/yzhao062/pyod) / [pygod-team/pygod](https://github.com/pygod-team/pygod) | 10k / 1.5k | Candidate unsupervised baselines for unlabelled bank data |
+| [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric) | 24k | GraphSAGE scorer trained in `ml/train.py`, run in the browser (`public/model/`) |
+| [yzhao062/pyod](https://github.com/yzhao062/pyod) / [pygod-team/pygod](https://github.com/pygod-team/pygod) | 10k / 1.5k | Isolation Forest baseline in the model benchmark |
 | [neo4j/graph-data-science](https://github.com/neo4j/graph-data-science) | 830 | Target graph store for multi-hop queries at bank scale |
 | [OpenMined/PSI](https://github.com/OpenMined/PSI) | 154 | Planned private set intersection for privacy-safe cross-bank joins |

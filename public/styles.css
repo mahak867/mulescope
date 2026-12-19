@@ -127,6 +127,8 @@ table.alerts tr:hover td { background: rgba(83, 80, 209, 0.1); }
 .reason { display: grid; grid-template-columns: 38px 1fr auto; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
 .reason code { font: 600 11px var(--mono); background: rgba(255, 77, 94, 0.14); color: #ff9aa4; border-radius: 5px; padding: 2px 5px; text-align: center; }
 .reason.neg code { background: rgba(54, 197, 214, 0.14); color: #8fe6f0; }
+.reason.gnn code { background: rgba(61, 220, 151, 0.14); color: #9af0c8; }
+.reason.gnn .pts { color: var(--green); }
 .reason.net code { background: rgba(177, 140, 255, 0.14); color: #d3bfff; }
 .reason b { display: block; font-weight: 600; }
 .reason small { color: var(--muted); }
@@ -152,3 +154,6 @@ table.alerts tr:hover td { background: rgba(83, 80, 209, 0.1); }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   .panel { max-height: none; }
 }
+
+.casebtn{margin-top:8px;display:inline-block;font:inherit;font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid var(--accent,#7b78ff);background:transparent;color:#bdbbff;cursor:pointer}
+.casebtn:hover{background:rgba(123,120,255,.15)}

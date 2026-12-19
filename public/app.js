@@ -53,11 +53,13 @@
   const canvas = $('#graph');
   const ctx = canvas.getContext('2d');
   let W = 0, H = 0, DPR = 1, transform = d3.zoomIdentity;
+  const COARSE = window.matchMedia('(pointer: coarse)').matches; // touch screens get a bigger tap target
+  const NARROW = window.matchMedia('(max-width: 900px)');
   let nodes = [], links = [], nodeById = new Map(), adj = new Map(), sim = null;
 
   function resize() {
     const r = canvas.getBoundingClientRect();
-    DPR = window.devicePixelRatio || 1;
+    DPR = Math.min(window.devicePixelRatio || 1, 2); // cap: 3x phones draw 2.25x the pixels for no visible gain
     W = r.width; H = r.height;
     canvas.width = W * DPR; canvas.height = H * DPR;
   }
@@ -949,8 +951,8 @@
     const r = canvas.getBoundingClientRect();
     const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
     const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
-    const n = findRendered(x, y, 14 / transform.k);
-    if (n) selectAccount(n.id, true);
+    const n = findRendered(x, y, (COARSE ? 24 : 14) / transform.k);
+    if (n) { selectAccount(n.id, true); if (NARROW.matches && !S.toldBelow) { S.toldBelow = true; toast('Account details are in the Inspector below the graph.', 3500); } }
     else if (S.focus) clearFocus();
   });
 

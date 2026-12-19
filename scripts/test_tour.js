@@ -7,16 +7,16 @@ const path = require('path');
 const Tour = require('../public/tour.js');
 
 const S = Tour.STEPS;
-assert.ok(Array.isArray(S) && S.length >= 12, 'tour has steps');
+assert.ok(Array.isArray(S) && S.length >= 8, 'tour has steps');
 
 // 1. structure
 const v = Tour.validate();
 assert.ok(v.ok, 'validate: ' + v.errors.join('; '));
-assert.ok(v.total >= 80 && v.total <= 100, `total ${v.total} s`);
+assert.ok(v.total >= 50 && v.total <= 70, `total ${v.total} s`);
 assert.strictEqual(Tour.totalSeconds(), v.total);
 const core = S.filter((s) => !s.optional);
 const coreTotal = Tour.totalSeconds(core);
-assert.ok(coreTotal >= 70 && coreTotal <= 100, `core total ${coreTotal} s`);
+assert.ok(coreTotal >= 50 && coreTotal <= 70, `core total ${coreTotal} s`);
 
 for (const s of S) {
   assert.strictEqual(typeof s.target, 'string', `${s.id}: target is a string`);
@@ -40,12 +40,11 @@ for (const s of S) {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s.title + s.text), `${s.id}: no emoji`);
 }
 const ids = S.map((s) => s.id);
-['ticker', 'graph', 'inspector', 'scope', 'privacy', 'model', 'inject', 'sar', 'copilot', 'freeze', 'cashout', 'redteam', 'external', 'csv', 'done'].forEach((k) => assert.ok(ids.includes(k), `has step ${k}`));
-['hardened', 'roi', 'live'].forEach((k) => assert.ok(S.find((s) => s.id === k).optional, `${k} is optional`));
+['graph', 'scope', 'redteam', 'hardened', 'freeze', 'inject', 'sar', 'audit', 'done'].forEach((k) => assert.ok(ids.includes(k), `has step ${k}`));
 assert.strictEqual(ids[ids.length - 1], 'done', 'last step restores the default view');
 assert.ok(/2029/.test(S[S.length - 1].text) && /50/.test(S[S.length - 1].text), 'last step names the defaults');
 // steps that change state also undo it when you move on
-['scope', 'privacy', 'model', 'inject-menu', 'sar'].forEach((k) => assert.strictEqual(typeof S.find((s) => s.id === k).after, 'function', `${k} has after()`));
+['scope', 'redteam', 'hardened', 'sar'].forEach((k) => assert.strictEqual(typeof S.find((s) => s.id === k).after, 'function', `${k} has after()`));
 
 // 2. every id, class and data value a core step relies on exists in the page or its renderers
 const pub = path.join(__dirname, '..', 'public');

@@ -1164,6 +1164,7 @@
     const hoR = heldout('rules'), hoG = heldout(S.model === 'rules' ? 'gnn' : S.model);
     const hs = S.ext && S.ext.heldout && S.ext.heldout.ringMapping;
     $('#tab-metrics').innerHTML = `
+      ${proofStrip()}
       ${box('quality', 'Detection quality', 'vs planted ground truth', `
       <div class="kpis">
         <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}${pm(ho && ho.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
@@ -1211,8 +1212,29 @@
     `;
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
+    $$('#tab-metrics [data-jump]').forEach((b) => (b.onclick = () => jumpToBox(b.dataset.jump)));
     if (window.MuleROI && S.roi) window.MuleROI.wire($('#tab-metrics'), S.roi, roiMeasured());
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
+  }
+
+  // three credibility checks at the top of Metrics, each a link to its full box
+  function proofStrip() {
+    if (S.data.unlabeled) return '';
+    const items = [];
+    const fr = freezeResult();
+    if (fr && fr.headline) items.push(['freeze', 'Proportionate freeze', inrShort(fr.headline.innocentUsable), 'innocent balances kept usable']);
+    const rt = S.ext && S.ext.redteam;
+    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level} ${lv.label.toLowerCase()}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall, rules to hardened']); }
+    const xt = S.ext && S.ext.external_trained;
+    if (xt) { const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model)); if (ens && leg) items.push(['external', 'IBM AMLSim benchmark', `F1 ${pct(ens.f1)}`, `vs ${pct(leg.f1)} legacy volume rule`]); }
+    if (!items.length) return '';
+    return `<div class="proofs">${items.map(([k, t, v, n]) => `<button class="proof-i" data-jump="${k}"><span>${t}</span><b>${v}</b><small>${n}</small></button>`).join('')}</div>`;
+  }
+  function jumpToBox(key) {
+    const d = $(`#tab-metrics [data-box="${key}"]`);
+    if (!d) return;
+    d.open = true; S.closed.delete(key);
+    d.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 
   // ---------- investigation suite: proportionate freeze, cash-out timing, red team ----------

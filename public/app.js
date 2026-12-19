@@ -1275,7 +1275,7 @@
   function detectBox() {
     const t = S.ext && S.ext.extra && S.ext.extra.timing;
     if (!t || S.data.unlabeled) return '';
-    const lbl = (h) => h < 24 ? h + 'h' : h < 168 ? h / 24 + ' days' : h === 168 ? '7 days' : Math.round(h / 24) + ' days';
+    const lbl = (h) => h < 24 ? h + 'h' : h === 24 ? '1 day' : Math.round(h / 24) + ' days';
     const bars = t.checkpoints.map((c) => `<div class="tt-row"><span class="tt-h">${lbl(c.hours)}</span><div class="tt-bars"><i class="us" style="width:${(c.recall * 100).toFixed(1)}%"></i><i class="them" style="width:${(c.legacy * 100).toFixed(1)}%"></i></div><span class="tt-v"><b>${pct(c.recall)}</b> <em>${pct(c.legacy)}</em></span></div>`).join('');
     return box('detect', 'Time to detect each mule', `median ${t.medianHours.toFixed(1)}h · ${pct(t.within24h)} inside a day`, `
       <div class="kpis">
@@ -1285,7 +1285,7 @@
       </div>
       <div class="tt-legend"><span><i class="us"></i>MuleScope</span><span><i class="them"></i>Volume rule</span><span>share of mules flagged, by time since each mule's first laundered transfer</span></div>
       <div class="tt">${bars}</div>
-      <p class="note">Replayed hour by hour, in ${t.step}-hour steps, over 30 days of ${t.seeds.replace('-', '–')} unseen datasets. Each clock starts at that mule's own first non-cover transfer. This streaming replay uses the rules only, so its 30-day figure (${pct(t.checkpoints[t.checkpoints.length - 1].recall)}) sits below the full-graph recall with the GNN.</p>`);
+      <p class="note">Replayed in ${t.step}-hour steps over 30 days of transfers, on unseen datasets (seeds ${t.seeds.replace('-', '–')}). Each clock starts at that mule's own first non-cover transfer. This streaming replay uses the rules only, so its 30-day figure (${pct(t.checkpoints[t.checkpoints.length - 1].recall)}) sits below the full-graph recall with the GNN.</p>`);
   }
 
   // false alarms split by bank, account age and account type: live dataset plus 20 unseen datasets

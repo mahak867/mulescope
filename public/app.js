@@ -166,7 +166,7 @@
   }
   const zs = () => (transform.k > 1 ? Math.pow(transform.k, -0.6) : 1); // same damping for halo padding
   // edge endpoints: every drawn edge stops at the rim of a visible node, with an arrowhead on the receiving side
-  const endR = (n) => Math.max(drawR(n, S.res.flagged.has(n.id)), 2.2 * zs());
+  const endR = (n) => Math.max(drawR(n, S.res.flagged.has(n.id)), 3 * zs());
   function rimSeg(a, b, gap) {
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
     const ra = endR(a) + gap, rb = endR(b) + gap;
@@ -512,11 +512,15 @@
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
       if (end) {
         // endpoint cap: dark core with a ring in the account's colour, so every edge visibly lands somewhere
+        // plain accounts (slate) get a bright accent ring so the end reads against the dark canvas
+        const nc = nodeColor(n), ring = nc === COLORS.slate ? 'rgba(143,211,234,0.95)' : nc;
         ctx.fillStyle = '#0d131b'; ctx.fill();
-        ctx.lineWidth = 1.2 / k; ctx.strokeStyle = nodeColor(n); ctx.stroke();
-        ctx.beginPath(); ctx.arc(n.x, n.y, r * 0.42, 0, Math.PI * 2);
+        ctx.lineWidth = 1.4 / k; ctx.strokeStyle = ring; ctx.stroke();
+        ctx.beginPath(); ctx.arc(n.x, n.y, r * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = ring; ctx.fill();
+      } else {
+        ctx.fillStyle = nodeColor(n); ctx.fill();
       }
-      ctx.fillStyle = nodeColor(n); ctx.fill();
       if (s.f.hub) { ctx.lineWidth = 1 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
       if (S.hover === n.id && !isF) { ctx.lineWidth = 1 / k; ctx.strokeStyle = 'rgba(217,222,232,0.8)'; ctx.stroke(); }
       if (S.selected === n.id) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.2 * zs(), 0, Math.PI * 2); ctx.lineWidth = 1.4 / k; ctx.strokeStyle = '#e8f6fc'; ctx.stroke(); }

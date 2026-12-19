@@ -50,7 +50,10 @@
       <details class="sec" open>
         <summary>Dataset</summary>
         <div class="field row"><label for="seed">Seed</label><input id="seed" type="number" value="2029" /><button id="regen" class="ghost">New dataset</button></div>
-        <button id="inject" class="primary wide">Inject mule ring</button>
+        <div class="split" id="injectSplit">
+          <button id="inject" class="primary">Inject mule ring</button><button id="injectMore" class="primary caret" aria-haspopup="menu" aria-expanded="false" title="Attack and defend scenarios">▾</button>
+          <div class="menu" id="injectMenu" role="menu" hidden></div>
+        </div>
       </details>
       <section class="sec stream">
         <div class="sec-h"><span>Alert stream</span><b id="streamCount" class="num"></b></div>
@@ -101,6 +104,7 @@
 
 <script src="vendor/d3.min.js"></script>
 <script src="engine.js"></script>
+<script src="scenarios.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

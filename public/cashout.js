@@ -230,5 +230,5 @@
 </div>`;
   }
 
-  return { analyze, toHTML, ringFlows, truncate };
+  return { analyze, toHTML, ringFlows, truncate, replay: (engine, data, opts = {}) => replay(engineRef(engine), data, opts) };
 });

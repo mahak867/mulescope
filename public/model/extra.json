@@ -1,0 +1,179 @@
+{
+ "description": "Time to detect per mule, false alarms by group and average precision. Read-only on engine, generator and models.",
+ "timing": {
+  "seeds": "101-120",
+  "step": 6,
+  "model": "rules (streaming)",
+  "mules": 1278,
+  "flagged": 1111,
+  "medianHours": 3.920000000000016,
+  "p90Hours": 183.68,
+  "within24h": 0.6322378716744914,
+  "within72h": 0.7104851330203443,
+  "legacy": {
+   "flagged": 377,
+   "medianHours": 5.659999999999997,
+   "within24h": 0.21517996870109546,
+   "within72h": 0.23865414710485133
+  },
+  "checkpoints": [
+   {
+    "hours": 6,
+    "recall": 0.475,
+    "legacy": 0.1541
+   },
+   {
+    "hours": 24,
+    "recall": 0.6322,
+    "legacy": 0.2152
+   },
+   {
+    "hours": 72,
+    "recall": 0.7105,
+    "legacy": 0.2387
+   },
+   {
+    "hours": 168,
+    "recall": 0.7723,
+    "legacy": 0.2613
+   },
+   {
+    "hours": 720,
+    "recall": 0.8693,
+    "legacy": 0.295
+   }
+  ]
+ },
+ "fairness": {
+  "seeds": "101-120",
+  "model": "rules + GraphSAGE",
+  "threshold": 50,
+  "innocent": 11020,
+  "falseAlarms": 57,
+  "rate": 0.00517,
+  "bank": [
+   {
+    "group": "AST",
+    "accounts": 1871,
+    "falseAlarms": 6,
+    "rate": 0.00321
+   },
+   {
+    "group": "COR",
+    "accounts": 1846,
+    "falseAlarms": 10,
+    "rate": 0.00542
+   },
+   {
+    "group": "FRN",
+    "accounts": 1837,
+    "falseAlarms": 13,
+    "rate": 0.00708
+   },
+   {
+    "group": "BAN",
+    "accounts": 1836,
+    "falseAlarms": 11,
+    "rate": 0.00599
+   },
+   {
+    "group": "EVR",
+    "accounts": 1818,
+    "falseAlarms": 10,
+    "rate": 0.0055
+   },
+   {
+    "group": "DEC",
+    "accounts": 1812,
+    "falseAlarms": 7,
+    "rate": 0.00386
+   }
+  ],
+  "age": [
+   {
+    "group": "Over 2 years",
+    "accounts": 9259,
+    "falseAlarms": 51,
+    "rate": 0.00551
+   },
+   {
+    "group": "6 months to 2 years",
+    "accounts": 1331,
+    "falseAlarms": 4,
+    "rate": 0.00301
+   },
+   {
+    "group": "Under 6 months",
+    "accounts": 430,
+    "falseAlarms": 2,
+    "rate": 0.00465
+   }
+  ],
+  "kind": [
+   {
+    "group": "Personal",
+    "accounts": 9420,
+    "falseAlarms": 57,
+    "rate": 0.00605
+   },
+   {
+    "group": "Business",
+    "accounts": 720,
+    "falseAlarms": 0,
+    "rate": 0
+   },
+   {
+    "group": "Merchant",
+    "accounts": 520,
+    "falseAlarms": 0,
+    "rate": 0
+   },
+   {
+    "group": "Biller",
+    "accounts": 200,
+    "falseAlarms": 0,
+    "rate": 0
+   },
+   {
+    "group": "Payroll",
+    "accounts": 160,
+    "falseAlarms": 0,
+    "rate": 0
+   }
+  ]
+ },
+ "averagePrecision": {
+  "model": "rules + GraphSAGE",
+  "test": {
+   "seeds": "101-120",
+   "mean": 0.9986,
+   "sd": 0.0042,
+   "ci95": [
+    0.9966,
+    1
+   ],
+   "n": 20
+  },
+  "extended": {
+   "seeds": "121-220",
+   "mean": 0.9993,
+   "sd": 0.003,
+   "ci95": [
+    0.9987,
+    0.9999
+   ],
+   "n": 100
+  },
+  "all": {
+   "seeds": "101-220",
+   "mean": 0.9992,
+   "sd": 0.0033,
+   "ci95": [
+    0.9986,
+    0.9998
+   ],
+   "n": 120
+  }
+ },
+ "generatedMs": 40261
+}

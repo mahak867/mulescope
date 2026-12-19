@@ -1173,6 +1173,7 @@
         <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}${ho ? ` <em class="pm" title="Mean ± SD across 20 unseen datasets">(${(ho.f1[0] * 100).toFixed(1)}±${sdTxt(ho.f1)} unseen)</em>` : ''}</small></div>
       </div>
       ${S.scope === 'consortium' ? heldoutStrip(S.model) : ''}
+      ${apLine()}
       <div class="confusion">
         <div><b style="color:var(--red)">${m.tp}</b><span>True positive</span></div>
         <div><b style="color:var(--amber)">${m.fp}</b><span>False positive</span></div>
@@ -1188,6 +1189,7 @@
         <tr><td>Merchants / payroll flagged</td><td class="us">${m.hubFP}</td><td class="them">${b.hubFP}</td></tr>
       </table>
       <div class="callout">The volume rule (≥25 counterparties or ≥₹5 L moved) raised <b>${b.fp}</b> false alarms, <b>${b.hubFP}</b> of them on legitimate merchants and payroll. MuleScope cuts false positives by <b>${pct(fpReduction)}</b> while catching ${(m.recall / Math.max(0.001, b.recall)).toFixed(1)}× more mules.</div>`)}
+      ${fairnessBox()}
       ${(S.ringVis = { bank: bank.metrics.ringMapping, cons: cons.metrics.ringMapping }, '')}${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
       <table class="compare">
         <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
@@ -1227,6 +1229,7 @@
     const ci = (s) => `<td class="num">${n1(s.mean)}<em class="pm" title="95% t-interval across datasets">${n1(s.ci95[0])}–${n1(s.ci95[1])}</em></td>`;
     const row = (name, sub, x) => `<tr><td>${name}<small class="sub">${sub}</small></td>${ci(x.precision)}${ci(x.recall)}${ci(x.f1)}</tr>`;
     const sc = g.scale;
+    const g2 = S.ext.extra && S.ext.extra.averagePrecision;
     const abl = g.ablation.map((a) => `<tr${a.code === 'none' ? ' class="lead"' : ''}><td>${a.code === 'none' ? 'Nothing removed' : `<code>${esc(a.code)}</code> ${esc(a.label)}`}</td><td class="num">${a.rules ? n1(a.rules.f1) : '–'}</td><td class="num">${n1(a.gnn.f1)}</td></tr>`).join('');
     return box('rigor', 'How we tested', `${g.test.gnnL0.f1.n + g.extended.gnnL0.f1.n} unseen datasets · ${sc.accounts.toLocaleString('en-IN')}-account scale run`, `
       <div class="callout">The threshold was fixed at 50 before any test data was scored. The graph neural network learned on seeds 1–40 and picked its cut-off on 41–50. None of the datasets below were used for training or tuning. Small grey figures are 95% confidence intervals.</div>
@@ -1239,8 +1242,66 @@
         <tr><td>Recall under all red-team tactics<small class="sub">hardened model vs rules, ${g.extended.hardenedL4.recall.n} datasets</small></td><td class="us num">${n1(g.extended.hardenedL4.recall.mean)}%</td><td class="them num">${n1(g.extended.rulesL4.recall.mean)}%</td></tr>
         <tr><td>Money-weighted recall<small class="sub">share of rupees paid into mules that reach a flagged account, vs volume rule</small></td><td class="us num">${n1(g.extended.moneyRecall.mean)}%</td><td class="them num">${n1(g.extended.moneyRecallVolume.mean)}%</td></tr>
       </table>
+      ${g2 ? `<table class="compare rigor"><tr><th>Average precision<small class="sub">area under the precision-recall curve; ties counted against us</small></th><th>Mean</th><th>95% CI</th></tr>
+        ${['test', 'extended', 'all'].map((k) => { const x = g2[k]; return `<tr${k === 'all' ? ' class="lead"' : ''}><td>${k === 'test' ? 'Test set' : k === 'extended' ? 'Extra check' : 'All unseen'}<small class="sub">${x.n} datasets, seeds ${x.seeds}</small></td><td class="us num">${x.mean.toFixed(4)}</td><td class="num">${x.ci95[0].toFixed(4)}–${Math.min(1, x.ci95[1]).toFixed(4)}</td></tr>`; }).join('')}
+      </table>` : ''}
       <table class="compare"><tr><th>Signal switched off</th><th>F1 rules only</th><th>F1 rules + GNN</th></tr>${abl}</table>
       <p class="note">Mean F1 on seeds ${g.test.seeds}. In rules-only mode every rule earns its place: dropping <code>R1</code> cuts F1 to ${n1(g.ablation.find((a) => a.code === 'R1').rules.f1)}%. With the GNN on, it covers for any single missing rule. We keep all rules because they still catch patterns the GNN never trained on, and each one gives investigators a reason code.</p>`);
+  }
+
+  // what-if: which signals, if absent, would clear this account
+  function whatIfBox(s) {
+    if (!window.MuleWhatIf || !s.reasons.some((r) => r.pts > 0)) return '';
+    const w = window.MuleWhatIf.compute(s.reasons, s.score, S.th);
+    const nm = (c) => (E.REASONS[c] ? E.REASONS[c].label : c);
+    const rows = w.rows.map((r) => `<tr><td><code>${r.code}</code> ${nm(r.code)}</td><td class="num">${r.pts > 0 ? '+' : ''}${r.pts}</td><td class="num">${r.without}</td><td>${w.flagged ? (r.clears ? '<span class="wi clr">would clear</span>' : '<span class="wi hold">still flagged</span>') : ''}</td></tr>`).join('');
+    const head = !w.flagged ? `Below the threshold by <b>${w.gap}</b> points. One more signal of that size would raise an alert.`
+      : w.single.length ? `Removing <b>${w.single.length === 1 ? 'one signal' : 'any one of ' + w.single.length + ' signals'}</b> would clear it: ${w.single.map((c) => `<code>${c}</code>`).join(', ')}. The case rests on ${w.single.length === 1 ? 'that one signal' : 'those signals'}, so check ${w.single.length === 1 ? 'it' : 'them'} first.`
+      : `No single signal clears it. It takes removing <b>${w.minSet.length}</b> together (${w.minSet.map((c) => `<code>${c}</code>`).join(' + ')}) to drop the score to ${w.after}. The evidence is independent, which makes the alert hard to argue away.`;
+    return box('i-whatif', 'What if', w.flagged ? (w.single.length ? `${w.single.length} signal${w.single.length > 1 ? 's' : ''} would clear it` : `needs ${w.minSet.length} signals removed to clear`) : `${w.gap} points under threshold`, `
+      <p class="note">${head}</p>
+      <table class="compare whatif"><tr><th>Signal removed</th><th>Points</th><th>Score</th><th></th></tr>${rows}</table>
+      <p class="note">Threshold ${S.th}. Scores add up per signal, so this is exact for the rules; <code>R8</code> also depends on neighbours and <code>G1</code> on the model, so treat those rows as close estimates.</p>`);
+  }
+
+  // average precision line in the quality card, links to the full table in How we tested
+  function apLine() {
+    const ap = S.ext && S.ext.extra && S.ext.extra.averagePrecision;
+    if (!ap || S.data.unlabeled) return '';
+    return `<button class="apline" data-jump="rigor"><span>Average precision</span><b>${ap.all.mean.toFixed(3)}</b><small>95% CI ${ap.all.ci95[0].toFixed(4)}–${Math.min(1, ap.all.ci95[1]).toFixed(4)} across ${ap.all.n} unseen datasets</small></button>`;
+  }
+
+  // time to detect each mule, from a 30-day hour-by-hour replay on unseen datasets
+  function detectBox() {
+    const t = S.ext && S.ext.extra && S.ext.extra.timing;
+    if (!t || S.data.unlabeled) return '';
+    const lbl = (h) => h < 24 ? h + 'h' : h < 168 ? h / 24 + ' days' : h === 168 ? '7 days' : Math.round(h / 24) + ' days';
+    const bars = t.checkpoints.map((c) => `<div class="tt-row"><span class="tt-h">${lbl(c.hours)}</span><div class="tt-bars"><i class="us" style="width:${(c.recall * 100).toFixed(1)}%"></i><i class="them" style="width:${(c.legacy * 100).toFixed(1)}%"></i></div><span class="tt-v"><b>${pct(c.recall)}</b> <em>${pct(c.legacy)}</em></span></div>`).join('');
+    return box('detect', 'Time to detect each mule', `median ${t.medianHours.toFixed(1)}h · ${pct(t.within24h)} inside a day`, `
+      <div class="kpis">
+        <div class="kpi good"><span>Median</span><b>${t.medianHours.toFixed(1)}h</b><small>first laundered transfer to alert</small></div>
+        <div class="kpi good"><span>Inside 24h</span><b>${pct(t.within24h)}</b><small>volume rule ${pct(t.legacy.within24h)}</small></div>
+        <div class="kpi"><span>Flagged</span><b>${t.flagged.toLocaleString('en-IN')}</b><small>of ${t.mules.toLocaleString('en-IN')} mules · volume rule ${t.legacy.flagged}</small></div>
+      </div>
+      <div class="tt-legend"><span><i class="us"></i>MuleScope</span><span><i class="them"></i>Volume rule</span><span>share of mules flagged, by time since each mule's first laundered transfer</span></div>
+      <div class="tt">${bars}</div>
+      <p class="note">Replayed hour by hour, in ${t.step}-hour steps, over 30 days of ${t.seeds.replace('-', '–')} unseen datasets. Each clock starts at that mule's own first non-cover transfer. This streaming replay uses the rules only, so its 30-day figure (${pct(t.checkpoints[t.checkpoints.length - 1].recall)}) sits below the full-graph recall with the GNN.</p>`);
+  }
+
+  // false alarms split by bank, account age and account type: live dataset plus 20 unseen datasets
+  function fairnessBox() {
+    const f = S.ext && S.ext.extra && S.ext.extra.fairness;
+    if (!f || S.data.unlabeled) return '';
+    const KIND = { customer: 'Personal', business: 'Business', merchant: 'Merchant', payroll: 'Payroll', biller: 'Biller' };
+    let inn = 0, fa = 0;
+    for (const a of S.data.accounts) { if (a.system || a.label || !KIND[a.kind]) continue; inn++; if (S.res.flagged.has(a.id)) fa++; }
+    const bname = (c) => (E.BANK_BY_CODE[c] ? E.BANK_BY_CODE[c].name : c);
+    const worst = Math.max(...f.bank.map((g) => g.rate), ...f.age.map((g) => g.rate), ...f.kind.map((g) => g.rate), 0.0001);
+    const tbl = (head, rows, nm) => `<table class="compare fair"><tr><th>${head}</th><th>Innocent</th><th>False alarms</th><th>Rate</th></tr>${rows.map((g) => `<tr><td>${nm ? nm(g.group) : g.group}</td><td class="num">${g.accounts.toLocaleString('en-IN')}</td><td class="num">${g.falseAlarms}</td><td class="num"><span class="fbar"><i style="width:${(g.rate / worst * 100).toFixed(0)}%"></i></span>${(g.rate * 100).toFixed(2)}%</td></tr>`).join('')}</table>`;
+    return box('fairness', 'False alarms by group', `${(f.rate * 100).toFixed(2)}% of innocent accounts · no group above ${(worst * 100).toFixed(2)}%`, `
+      <div class="callout">A false alarm freezes an honest customer's money, so we check who pays for them. On this dataset <b>${fa}</b> of ${inn.toLocaleString('en-IN')} innocent accounts are flagged at threshold ${S.th}. Across ${f.seeds.replace('-', '–')} unseen datasets it is <b>${f.falseAlarms}</b> of ${f.innocent.toLocaleString('en-IN')} (${(f.rate * 100).toFixed(2)}%). Merchants, billers and payroll accounts, the classic victims of volume rules, had none.</div>
+      ${tbl('Bank', f.bank, bname)}${tbl('Account age', f.age)}${tbl('Account type', f.kind)}
+      <p class="note">Rules + GraphSAGE at threshold ${f.threshold}. Rates are per innocent account in each group. Real deployments should repeat this split on customer segments the bank is required to protect.</p>`);
   }
 
   // three credibility checks at the top of Metrics, each a link to its full box
@@ -1289,6 +1350,7 @@
         <div class="callout">Replaying 30 days hour by hour on ${a.seeds} unseen datasets, MuleScope raised its first alert a median <b>${a.medianHoursToFirst.toFixed(0)}h</b> after a ring started (volume rule: ${a.legacy.medianHoursToFirst.toFixed(0)}h, and it missed ${a.rings - a.legacy.ringsFlagged} of ${a.rings} rings). At that moment <b>${pct(a.savedPct)}</b> of laundered money had not yet been cashed out (volume rule: ${pct(a.legacy.savedPct)}). On rings both caught, MuleScope stopped <b>${inrShort(a.extraProtected)}</b> more from leaving first.</div>
         ${live ? window.MuleCashout.toHTML(co.seed2029) : '<p class="empty">The per-ring replay table is shown for the default dataset (seed 2029).</p>'}`);
     }
+    out += detectBox();
     const rt = S.ext && S.ext.redteam;
     if (rt && window.MuleRedteam) {
       const lv = rt.levels[rt.levels.length - 1];
@@ -1397,7 +1459,8 @@
   }
 
   // collapsible cards that remember their open/closed state across re-renders
-  S.closed = new Set();
+  // Metrics opens short: only detection quality is expanded; every other card shows its one-line summary
+  S.closed = new Set(['legacy', 'fairness', 'scope', 'gnn', 'curve', 'rigor', 'freeze', 'cashout', 'detect', 'redteam', 'hardened', 'external', 'roi']);
   function box(key, title, note, body) {
     return `<details class="box" data-box="${key}"${S.closed.has(key) ? '' : ' open'}><summary>${title}${note ? `<em>${note}</em>` : ''}</summary><div class="in">${body}</div></details>`;
   }
@@ -1587,6 +1650,7 @@
       </div>` : ''}
       ${box('i-ego', 'Counterparty network', `${(adj.get(id) || new Set()).size} direct`, `<div class="ego">${egoSvg(id)}</div><div class="hist">${histSvg(id)}</div>`)}
       ${box('i-why', 'Why this score', `${s.reasons.filter((r) => r.pts > 0).length} signals`, s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>')}
+      ${whatIfBox(s)}
       ${(() => { const fr = freezeResult(); if (!fr) return ''; const row = fr.accounts.get(id); return box('i-freeze', 'Proportionate action', row ? row.actionLabel : 'no traced money', window.MuleFreeze.inspectorHTML(fr, id) + (row ? `<div class="insp-actions"><button class="sarbtn" data-appeal="1">Release request (appeal pack)</button></div>` : '')); })()}
       ${box('i-prof', 'Profile', '', `<div class="stats">
         <div><span>Inflow</span><b>${inrShort(f.inAmt)}</b></div>
@@ -1743,7 +1807,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor', 'extra'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');

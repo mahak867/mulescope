@@ -272,3 +272,9 @@ code { font-family: var(--mono); }
 .toast.defend { border-color: rgba(61, 214, 140, 0.6); }
 .toast.defend b { color: #8ff0bf; }
 .toast .tline { font: 600 12px var(--mono); margin-bottom: 4px; }
+
+/* inspector actions */
+.insp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.sarbtn { font: 600 10px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 5px 9px; border-radius: 2px; border: 1px solid rgba(255, 176, 32, 0.55); background: rgba(255, 176, 32, 0.08); color: #ffd58a; cursor: pointer; }
+.sarbtn:hover { background: rgba(255, 176, 32, 0.18); }
+.card .sarbtn { margin: 6px 0 0 4px; padding: 2px 8px; }

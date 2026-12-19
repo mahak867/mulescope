@@ -723,6 +723,13 @@
 
 
   // ---------- investigator case file (one ring, printable, no data leaves the browser) ----------
+  // one-click FIU / SAR draft for an account or a cluster (built from the current graph state only)
+  function openSar(ids, clusterName) {
+    try {
+      const report = window.MuleSAR.build({ data: S.data, result: S.res, engine: E, ids, clusterName, scope: S.scope, model: S.model });
+      window.MuleSAR.open(report);
+    } catch (err) { console.error(err); toast('The SAR draft could not be built for this selection.'); }
+  }
   function openCaseFile(c) {
     const mem = new Set(c.members);
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -771,7 +778,7 @@
       <div class="card" data-cl="${c.id}">
         <div class="top"><span class="name">${c.name} · ${c.typology}</span><span class="scorepill" style="${scoreStyle(c.maxScore)}">${c.maxScore}</span></div>
         <div class="meta">${c.size} accounts · ${c.banks.length} bank${c.banks.length > 1 ? 's' : ''} · ${inrShort(c.value)} moved inside</div>
-        <div>${c.banks.map((b) => `<span class="chip">${b}</span>`).join('')}${c.truthRing ? `<span class="chip t">truth: ${c.truthRing} · ${Math.round(c.purity * 100)}% pure</span>` : '<span class="chip" style="color:var(--amber)">no planted ring</span>'}${c.size > 1 ? `<button class="casebtn" data-case="${c.id}">Case file ↗</button>` : ''}</div>
+        <div>${c.banks.map((b) => `<span class="chip">${b}</span>`).join('')}${c.truthRing ? `<span class="chip t">truth: ${c.truthRing} · ${Math.round(c.purity * 100)}% pure</span>` : '<span class="chip" style="color:var(--amber)">no planted ring</span>'}${c.size > 1 ? `<button class="casebtn" data-case="${c.id}">Case file ↗</button>` : ''}${window.MuleSAR ? `<button class="sarbtn" data-sarcl="${c.id}">SAR draft</button>` : ''}</div>
       </div>`;
     $('#tab-clusters').innerHTML = `
       <h3>Mule clusters (${multi.length})</h3>
@@ -779,6 +786,7 @@
       <h3>Isolated alerts (${singles.length})</h3>
       ${singles.map(card).join('') || '<p class="empty">None.</p>'}`;
     $$('#tab-clusters .casebtn').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openCaseFile(S.res.clusters.find((x) => x.id === b.dataset.case)); }));
+    $$('#tab-clusters [data-sarcl]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const cl = S.res.clusters.find((x) => x.id === b.dataset.sarcl); openSar(cl.members, cl.size > 1 ? cl.name : null); }));
     $$('#tab-clusters .card').forEach((el) => {
       el.onclick = () => {
         const c = S.res.clusters.find((x) => x.id === el.dataset.cl);
@@ -834,6 +842,7 @@
         <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
+      ${window.MuleSAR && (flagged || (c && c.size > 1)) ? `<div class="insp-actions">${flagged ? `<button class="sarbtn" data-sar="acct">Generate FIU / SAR draft</button>` : ''}${c && c.size > 1 ? `<button class="sarbtn" data-sar="cluster">SAR draft · ${c.name} (${c.size})</button>` : ''}</div>` : ''}
       ${box('i-ego', 'Counterparty network', `${(adj.get(id) || new Set()).size} direct`, `<div class="ego">${egoSvg(id)}</div><div class="hist">${histSvg(id)}</div>`)}
       ${box('i-why', 'Why this score', `${s.reasons.filter((r) => r.pts > 0).length} signals`, s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>')}
       ${box('i-prof', 'Profile', '', `<div class="stats">
@@ -847,6 +856,7 @@
       ${box('i-trail', 'Money trail', shown.length < tx.length ? `${shown.length} of ${tx.length}` : `${tx.length} transfers`, `<div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>`)}
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
+    $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
     wireBoxes('#tab-inspect');
   }
 

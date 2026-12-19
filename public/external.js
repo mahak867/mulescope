@@ -197,5 +197,23 @@
       `<div class="external-note">${esc(results.note || '')}</div></div>`;
   }
 
-  return { adapt, fitAmountScale, averagePrecision, atThreshold, bestThreshold, reasonRates, profile, featureDrift, evaluateDataset, toHTML, median };
+  // trained: public/model/external_trained.json (ml/train_external.py); base: public/model/external.json (untrained run)
+  function trainedHTML(trained, base) {
+    if (!trained || !trained.tests) return '<div class="external external-empty">No external benchmark loaded.</div>';
+    const cv = trained.tests.crossValidation, ut = trained.tests.unseenTypology;
+    const sd = (r, k) => (r[k + 'Std'] != null ? ` <span class="external-dim">±${(100 * r[k + 'Std']).toFixed(1)}</span>` : '');
+    const row = (r, cls) => `<tr class="${cls || ''}"><td>${esc(r.model)}</td><td>${pc(r.precision)}</td><td>${pc(r.recall)}</td><td><b>${pc(r.f1)}</b>${sd(r, 'f1')}</td><td>${r.averagePrecision == null ? '–' : pc(r.averagePrecision)}</td></tr>`;
+    const head = '<thead><tr><th>Model</th><th>Precision</th><th>Recall</th><th>F1</th><th>Avg precision</th></tr></thead>';
+    const outOfBox = base && base.summary ? `<tr class="external-calib"><td>MuleScope rules, untrained on IBM data</td><td colspan="2">–</td><td><b>${pc(base.summary.testMeanF1At50)}</b></td><td>${pc(base.summary.testMeanAveragePrecision)}</td></tr>` : '';
+    const pub = (trained.published && trained.published.rows || []).map((p) => `<tr class="external-pub"><td>${esc(p.model)}</td><td>${esc(p.dataset)}</td><td>${pc(p.f1)}</td></tr>`).join('');
+    return `<div class="external">` +
+      `<div class="external-sub">5-fold cross-validation · ${esc(cv.dataset)} · ${cv.accounts.toLocaleString('en-US')} accounts, ${cv.laundering.toLocaleString('en-US')} laundering</div>` +
+      `<table class="external-table">${head}<tbody>${cv.rows.map((r) => row(r, /Legacy/.test(r.model) ? 'external-pub' : '')).join('')}${outOfBox}</tbody></table>` +
+      `<div class="external-sub">Unseen pattern · trained on ${esc(ut.train)}, tested on ${esc(ut.test)}</div>` +
+      `<table class="external-table">${head}<tbody>${ut.rows.map((r) => row(r, /Legacy/.test(r.model) ? 'external-pub' : '')).join('')}</tbody></table>` +
+      (pub ? `<div class="external-sub">Published context (different IBM dataset, transaction level; not head-to-head)</div><table class="external-table external-published"><thead><tr><th>Model</th><th>Dataset</th><th>F1</th></tr></thead><tbody>${pub}</tbody></table>` : '') +
+      `<div class="external-note">${esc(ut.note)} ${esc(trained.published ? trained.published.note : '')} Raw IBM data is not shipped with this app; only results are.</div></div>`;
+  }
+
+  return { adapt, fitAmountScale, averagePrecision, atThreshold, bestThreshold, reasonRates, profile, featureDrift, evaluateDataset, toHTML, trainedHTML, median };
 });

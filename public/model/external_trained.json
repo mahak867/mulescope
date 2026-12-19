@@ -1,0 +1,129 @@
+{
+ "generated": "2026-12-19",
+ "source": "IBM AMLSim sample outputs (github.com/IBM/AMLSim, Apache-2.0), 20K-account graphs",
+ "level": "account",
+ "seed": 7,
+ "amountScale": 4.4368,
+ "tests": {
+  "crossValidation": {
+   "dataset": "AMLSim 20K \u00b7 200 fan-in + 200 cycles",
+   "accounts": 20000,
+   "laundering": 1804,
+   "baseRate": 0.0902,
+   "method": "5-fold stratified account split; threshold picked on a validation slice of each training fold; mean and spread over folds.",
+   "rows": [
+    {
+     "model": "Gradient-boosted trees",
+     "precision": 0.9844,
+     "precisionStd": 0.0094,
+     "recall": 0.7023,
+     "recallStd": 0.016,
+     "f1": 0.8197,
+     "f1Std": 0.0129,
+     "averagePrecision": 0.8342
+    },
+    {
+     "model": "GraphSAGE (PyG)",
+     "precision": 0.9714,
+     "precisionStd": 0.0251,
+     "recall": 0.6979,
+     "recallStd": 0.0229,
+     "f1": 0.8119,
+     "f1Std": 0.017,
+     "averagePrecision": 0.8195
+    },
+    {
+     "model": "Ensemble (trees + GraphSAGE)",
+     "precision": 0.9756,
+     "precisionStd": 0.0078,
+     "recall": 0.7079,
+     "recallStd": 0.0235,
+     "f1": 0.8202,
+     "f1Std": 0.0161,
+     "averagePrecision": 0.8315
+    },
+    {
+     "model": "Legacy volume rule",
+     "precision": 0.3155,
+     "precisionStd": 0.0248,
+     "recall": 0.1746,
+     "recallStd": 0.0071,
+     "f1": 0.2246,
+     "f1Std": 0.0107,
+     "averagePrecision": null
+    }
+   ]
+  },
+  "unseenTypology": {
+   "train": "AMLSim 20K \u00b7 200 cycles",
+   "test": "AMLSim 20K \u00b7 200 fan-in",
+   "testLaundering": 954,
+   "baseRate": 0.0477,
+   "rows": [
+    {
+     "precision": 0.958,
+     "recall": 0.717,
+     "f1": 0.8201,
+     "tp": 684,
+     "fp": 30,
+     "fn": 270,
+     "averagePrecision": 0.792,
+     "model": "Ensemble trained on cycles only"
+    },
+    {
+     "precision": 0.1704,
+     "recall": 0.1656,
+     "f1": 0.168,
+     "tp": 158,
+     "fp": 769,
+     "fn": 796,
+     "model": "Legacy volume rule",
+     "averagePrecision": null
+    }
+   ],
+   "note": "The three AMLSim samples share one simulated normal population, so this test checks a new laundering pattern, not new customers."
+  }
+ },
+ "topSignals": [
+  {
+   "feature": "out_cv",
+   "importance": 0.2078
+  },
+  {
+   "feature": "repeat_in",
+   "importance": 0.1589
+  },
+  {
+   "feature": "out_nb_repeat_in",
+   "importance": 0.0554
+  },
+  {
+   "feature": "repeat_out",
+   "importance": 0.0165
+  },
+  {
+   "feature": "reciprocity",
+   "importance": 0.0143
+  },
+  {
+   "feature": "in_nb_reciprocity",
+   "importance": 0.0136
+  }
+ ],
+ "published": {
+  "note": "IBM Multi-GNN (Egressy et al., AAAI 2024) reports transaction-level minority-class F1 on AMLworld HI-Small, a different and larger IBM simulator dataset. Not a like-for-like comparison; figures not re-verified from this environment.",
+  "rows": [
+   {
+    "model": "Multi-GIN+EU",
+    "dataset": "AMLworld HI-Small",
+    "f1": 0.6479
+   },
+   {
+    "model": "Multi-PNA+EU",
+    "dataset": "AMLworld HI-Small",
+    "f1": 0.6816
+   }
+  ]
+ },
+ "runtimeSeconds": 86.5
+}

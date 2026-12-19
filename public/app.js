@@ -22,7 +22,7 @@
 
   // ---------- data / scoring ----------
   function load(seed) {
-    S.seed = seed; S.csv = null;
+    S.seed = seed; S.csv = null; S.injectCount = 0; S.trail = null;
     S.data = E.generate({ seed });
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     S.rt = null; rtSync();
@@ -865,7 +865,7 @@
   function liveStart() {
     if (!MS || S.live) return;
     tlStop();
-    const useGnn = S.model === 'gnn' && S.models;
+    const useGnn = S.model !== 'rules' && S.models;
     const stream = MS.create(E, S.data, { threshold: S.th, scope: S.scope, gnn: useGnn ? gnnFor(S.scope) : null, step: 6 });
     const L = { stream, t: 0, T: 0, speed: S.live0speed || 1, playing: true, raf: null, last: performance.now(), txt: '',
       saved: { res: S.res, tc: S.tc, th: S.th, selected: S.selected, focus: S.focus, focusLabel: S.focusLabel } };

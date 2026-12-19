@@ -979,6 +979,7 @@
     `;
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
+    if (window.MuleROI && S.roi) window.MuleROI.wire($('#tab-metrics'), S.roi, roiMeasured());
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
   }
 
@@ -1028,7 +1029,14 @@
         <div class="callout">Our rules are tuned to Indian mule patterns, so on IBM's public AMLSim data they score F1 0% untrained. Retrained on IBM's own graphs, the same pipeline (gradient-boosted trees + GraphSAGE) reaches <b>F1 ${pct(ens.f1)}</b> with precision ${pct(ens.precision)} in 5-fold cross-validation, against ${pct(leg.f1)} for the volume rule. Trained only on cycle laundering, it still catches an unseen fan-in pattern at <b>F1 ${pct(ut.f1)}</b>. The lesson: calibrate per bank on its own labels.</div>
         ${window.MuleExternal.trainedHTML(xt, S.ext.external)}`);
     }
+    if (window.MuleROI) {
+      try { out += box('roi', 'Impact & compliance', 'estimates · Indian regulatory fit', window.MuleROI.panelHTML(S.roi = S.roi || {}, roiMeasured(), S.scope)); } catch (err) { console.error(err); }
+    }
     return out;
+  }
+  function roiMeasured() {
+    const r = S.res, live = r && !S.data.unlabeled && r.baseline && r.baseline.fp > 0;
+    return window.MuleROI.measuredFrom({ cashout: S.ext && S.ext.cashout, fpOurs: live ? r.metrics.fp : undefined, fpLegacy: live ? r.baseline.fp : undefined, fpLabel: S.csv ? 'imported file' : `seed ${S.seed}` });
   }
   // Rules, Rules + GNN and Hardened on the current data (consortium view), reusing runs rescore() already made
   function hardenedCompare() {

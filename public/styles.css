@@ -376,6 +376,30 @@ code { font-family: var(--mono); }
 .external-table th:first-child, .external-table td:first-child { text-align: left; }
 .external-empty { color: var(--muted, #8b93a7); font-size: 11px; }
 
+/* ---------- impact & compliance panel (roi.js) ---------- */
+.roi-head { font: 600 10px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 2px 0 8px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.roi-head em { font-style: normal; text-transform: none; letter-spacing: 0.02em; color: var(--dim); font-weight: 400; }
+.roi-head:not(:first-child) { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.roi-ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
+.roi-ctl label { display: flex; flex-direction: column; gap: 4px; font: 10.5px var(--mono); color: var(--muted); }
+.roi-ctl label span { display: flex; justify-content: space-between; gap: 6px; }
+.roi-ctl label b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.roi-ctl select { background: var(--bg2); color: var(--text); border: 1px solid var(--line2); border-radius: 2px; font: 11px var(--mono); padding: 3px 4px; }
+.roi-ctl input[type=range] { width: 100%; accent-color: var(--teal); }
+.roi-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 8px; }
+.roi-kpis > div { background: var(--panel); padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; }
+.roi-kpis span { font: 9.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.roi-kpis b { font: 600 16px var(--mono); color: var(--teal); font-variant-numeric: tabular-nums; }
+.roi-kpis small { font: 9.5px var(--mono); color: var(--amber); }
+.roi-assume { margin: 0 0 4px; padding-left: 16px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.roi-comp th, .roi-comp td { text-align: left; }
+.roi-comp td { vertical-align: top; font: 11px/1.45 var(--sans); color: #aab4c4; width: 50%; }
+.roi-comp td b { color: var(--text); font-weight: 600; }
+.roi-comp sup a, .roi-src a { color: var(--accent); text-decoration: none; }
+.roi-comp sup a:hover, .roi-src a:hover { text-decoration: underline; }
+.roi-comp sup { font-size: 8.5px; margin-left: 2px; }
+.roi-src { margin: 8px 0 4px; padding-left: 18px; font-size: 10px; line-height: 1.5; color: var(--dim); }
+.roi-disc { margin: 4px 0 0; font: 10px var(--mono); color: var(--dim); }
 /* ---------- hardened mode: red-team control and Default vs Hardened comparison ---------- */
 .rtrow select { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line2); border-radius: 3px; padding: 4px 6px; color: var(--text); font: 11px var(--mono); }
 .rtrow select.on { border-color: rgba(255, 176, 32, 0.6); color: var(--amber); }

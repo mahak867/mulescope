@@ -42,6 +42,22 @@ Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Rule
 
 Honest reading: supervised models score near-perfectly on held-out synthetic graphs, which mostly shows our generator's mules are learnable. The unseen-pattern test matters more: the GNN alone misses half of a laundering style it never saw, while the rules still catch it. That is why MuleScope blends them, and why the GNN can only raise a score, never remove a reason code.
 
+### External validation
+
+MuleScope was scored, unchanged, on transaction graphs it was not built from: the three 20,000-account sample outputs that IBM ships in [IBM/AMLSim](https://github.com/IBM/AMLSim) (`sample/20K_*.tgz`, commit `7338a4b`, Apache-2.0). IBM's AMLworld HI-Small / LI-Small files could not be downloaded from our build environment, and simulating fresh AMLSim data needs a MASON jar that is not on GitHub, so these pre-generated samples are the external set.
+
+Method: `scripts/fetch_amlsim.sh` pulls the samples into `ml/data/` (git-ignored); `node scripts/external_eval.js` maps `nodes.csv` / `transactions.csv` (from, to, amount, day step, laundering label) onto MuleScope's data model, runs the same rules and the same GraphSAGE weights (no retraining, no rule edits) and writes `public/model/external.json`. One simulator step is one day. Amounts are rescaled label-free (calibration graph's median transfer matched to the engine's median, ×4.44). The decision threshold was picked on the **cycles graph only** and applied unchanged to the two test graphs. The source has no bank, account age or cash channel, so rules R3, R5 and R7 cannot fire. All numbers are **account-level** (AMLSim samples label accounts, not transfers).
+
+| Graph (accounts / laundering) | Rules @50 F1 | Rules @5 (calibrated) F1 | Average precision (chance) | Rules + GNN @50 F1 | Legacy volume rule P / R |
+|---|---|---|---|---|---|
+| 200 cycles (20,000 / 945), calibration | 0.0% | 0.0% | 4.7% (4.7%) | 0.0% | 18.9% / 19.3% |
+| 200 fan-in (20,000 / 954), test | 0.0% | 0.0% | 4.8% (4.8%) | 0.0% | 17.0% / 16.6% |
+| 200 fan-in + 200 cycles (20,000 / 1,804), test | 0.0% | 0.0% | 9.0% (9.0%) | 0.0% | 31.4% / 17.5% |
+
+Honest reading: **MuleScope does not transfer to AMLSim.** Its reason codes look for Indian mule signatures (fast pass-through, ₹5,000+ fan-in, value-conserving time-ordered loops, sub-₹50,000 structuring, cash-out). AMLSim's laundering accounts mostly differ by having more counterparties (about 14 incoming vs 5.5 for normal accounts), with small amounts and little same-day pass-through (7.5% of outflow within 24h). So the rules almost never fire, average precision equals the base rate, and the GNN, trained only on our synthetic graphs, is at chance too (feature drift is large: e.g. cross-bank share, large-sender count and volume all shift by more than 2.5 standard deviations). The plain degree / volume rule does better here (F1 17–22%). Rescaling amounts does not rescue it: the best calibration-graph F1 across scales is 11.3%, and that comes from tiny AMLSim amounts landing in the structuring band by coincidence.
+
+For context only: the published Multi-GNN results on IBM AMLworld HI-Small are a minority-class F1 of about 64.8% (Multi-GIN+EU) and 68.2% (Multi-PNA+EU) (Egressy et al., AAAI 2024, [arXiv 2306.11586](https://arxiv.org/abs/2306.11586); re-check against the paper's table before quoting). Those are supervised models trained on that data and scored per transaction on a different simulator, so this is not a head-to-head. The takeaway for a deployment: rules and the GNN have to be refit on a bank's own labelled history before use.
+
 ## Why it matters
 
 - Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).

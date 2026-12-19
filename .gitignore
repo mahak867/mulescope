@@ -3,3 +3,6 @@ node_modules/
 *.log
 ml/data/
 __pycache__/
+# external validation raw data (IBM AMLSim samples), fetched by scripts/fetch_amlsim.sh
+ml/data/amlsim/
+ml/data/amlsim-src/

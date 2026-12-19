@@ -93,3 +93,15 @@ scripts/test.js     CI quality gate
 Graph neural network (GNN) scorer trained on the synthetic graphs alongside the rules, streaming scoring on live UPI/IMPS events, privacy-preserving joins (private set intersection) between banks, analyst feedback loop to retune weights, and an API compatible with the I4C suspect registry.
 
 All data is synthetic. Bank names are fictional.
+
+## Prior art we built on
+
+| Project | Stars (Dec 2026) | How MuleScope uses it |
+|---|---|---|
+| [d3/d3](https://github.com/d3/d3) | 114k | Force-directed graph, zoom and charts in the demo (vendored, no CDN) |
+| [IBM-Labs/AMLSim](https://github.com/IBM-Labs/AMLSim) and IBM AMLworld ([arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) | 418 | Laundering typologies we plant: fan-in, fan-out, layering chains, cycles |
+| [safe-graph/graph-fraud-detection-papers](https://github.com/safe-graph/graph-fraud-detection-papers) | 1.9k | Survey of graph fraud methods behind the propagation and camouflage design |
+| [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric) | 24k | Planned GNN scorer (next step), following IBM's Multi-GNN work |
+| [yzhao062/pyod](https://github.com/yzhao062/pyod) / [pygod-team/pygod](https://github.com/pygod-team/pygod) | 10k / 1.5k | Candidate unsupervised baselines for unlabelled bank data |
+| [neo4j/graph-data-science](https://github.com/neo4j/graph-data-science) | 830 | Target graph store for multi-hop queries at bank scale |
+| [OpenMined/PSI](https://github.com/OpenMined/PSI) | 154 | Planned private set intersection for privacy-safe cross-bank joins |

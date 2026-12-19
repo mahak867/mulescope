@@ -56,6 +56,8 @@
           <button id="inject" class="primary">Inject mule ring</button><button id="injectMore" class="primary caret" aria-haspopup="menu" aria-expanded="false" title="Attack and defend scenarios">▾</button>
           <div class="menu" id="injectMenu" role="menu" hidden></div>
         </div>
+        <div class="field row csvrow"><button id="csvBtn" class="ghost" title="Score your own transaction file in this browser">Load CSV</button><a class="ghost small" href="samples/sample_transactions.csv" download>Sample file</a><input id="csvFile" type="file" accept=".csv,text/csv" hidden /></div>
+        <div id="csvInfo"></div>
       </details>
       <section class="sec stream">
         <div class="sec-h"><span>Alert stream</span><b id="streamCount" class="num"></b></div>
@@ -110,6 +112,10 @@
 <script src="privacy.js"></script>
 <script src="sar.js"></script>
 <script src="pilotAgents.js"></script>
+<script src="freeze.js"></script>
+<script src="cashout.js"></script>
+<script src="redteam.js"></script>
+<script src="csvimport.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

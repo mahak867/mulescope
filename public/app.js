@@ -22,7 +22,7 @@
 
   // ---------- data / scoring ----------
   function load(seed) {
-    S.seed = seed;
+    S.seed = seed; S.csv = null;
     S.data = E.generate({ seed });
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     rescore();
@@ -834,11 +834,11 @@
       ['Banks', E.BANKS.length],
       ['Transactions', S.data.txns.length.toLocaleString('en-IN')],
       ['Value moved', inrShort(value)],
-      ['Planted rings', `${m.ringsHit}/${m.rings}`, 'g'],
+      ['Planted rings', S.data.unlabeled ? '–' : `${m.ringsHit}/${m.rings}`, 'g'],
       ['Value through alerts', inrShort(atRisk), 'w'],
-      ['Precision', pct(m.precision), 'g'],
-      ['Recall', pct(m.recall), 'g'],
-      ['False positives', m.fp],
+      ['Precision', S.data.unlabeled ? '–' : pct(m.precision), 'g'],
+      ['Recall', S.data.unlabeled ? '–' : pct(m.recall), 'g'],
+      ['False positives', S.data.unlabeled ? '–' : m.fp],
       ['Cross-bank transfers ≥ ₹10k', crossHi.toLocaleString('en-IN')],
       ['Visibility', S.scope === 'bank' ? 'single bank' : 'consortium'],
       ['Model', S.model === 'gnn' && S.models ? 'rules + GraphSAGE' : 'rules'],
@@ -967,8 +967,53 @@
       </table>
       <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
       ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
+      ${extraBoxes()}
     `;
+    if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
+    $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
+  }
+
+  // ---------- investigation suite: proportionate freeze, cash-out timing, red team ----------
+  function freezeResult() {
+    if (!window.MuleFreeze) return null;
+    if (S.freeze && S.freeze.res === S.res) return S.freeze.r;
+    let r = null;
+    try { r = window.MuleFreeze.analyze(E, S.data, S.res); } catch (err) { console.error(err); }
+    S.freeze = { res: S.res, r };
+    return r;
+  }
+  function extraBoxes() {
+    let out = '';
+    const fr = freezeResult();
+    if (fr) {
+      const h = fr.headline || {};
+      out += box('freeze', 'Proportionate freeze', 'lien on traced money, not the whole account', `${window.MuleFreeze.headlineHTML(fr)}
+        <div class="callout">Instead of freezing every account that touched fraud money, MuleScope traces the money hop by hop. It recommends a full freeze only for the mule ring core and a <b>lien on the traced amount</b> for everyone else, so shopkeepers, payroll accounts and other innocent receivers keep the rest of their balance. Click a row to inspect, and open an account's release request in the Inspector.</div>
+        ${window.MuleFreeze.summaryHTML(fr, { limit: 10 })}`);
+    }
+    const co = S.ext && S.ext.cashout;
+    if (co && window.MuleCashout) {
+      const a = co.aggregate;
+      const live = S.seed === 2029 && !S.injectCount && !S.csv;
+      out += box('cashout', 'Money stopped before cash-out', `${Math.round(a.medianHoursEarlier)}h earlier than the volume rule`, `
+        <div class="callout">Replaying 30 days hour by hour on ${a.seeds} unseen datasets, MuleScope raised its first alert a median <b>${a.medianHoursToFirst.toFixed(0)}h</b> after a ring started (volume rule: ${a.legacy.medianHoursToFirst.toFixed(0)}h, and it missed ${a.rings - a.legacy.ringsFlagged} of ${a.rings} rings). At that moment <b>${pct(a.savedPct)}</b> of laundered money had not yet been cashed out (volume rule: ${pct(a.legacy.savedPct)}). On rings both caught, MuleScope stopped <b>${inrShort(a.extraProtected)}</b> more from leaving first.</div>
+        ${live ? window.MuleCashout.toHTML(co.seed2029) : '<p class="empty">The per-ring replay table is shown for the default dataset (seed 2029).</p>'}`);
+    }
+    const rt = S.ext && S.ext.redteam;
+    if (rt && window.MuleRedteam) {
+      const lv = rt.levels[rt.levels.length - 1];
+      out += box('redteam', 'Red team: mules that adapt', `all tactics: recall ${pct(lv['rules+gnn'].recall)} → ${pct(lv.hardened.recall)} hardened`, `
+        <div class="callout">We attacked our own detector: mules split payments, wait longer between hops, mix in normal spending, and do all of it at once. Rules and the standard model break under slow and combined tactics. A <b>hardened GraphSAGE</b>, trained on evasive mules from separate training datasets, keeps recall at ${pct(lv.hardened.recall)} with precision ${pct(lv.hardened.precision)}. Tested on ${rt.nSeeds} unseen datasets.</div>
+        ${window.MuleRedteam.toHTML(rt)}`);
+    }
+    return out;
+  }
+  function openAppeal(id) {
+    const fr = freezeResult();
+    if (!fr || !window.MuleSAR) return;
+    try { window.MuleSAR.open({ title: `Release request · ${id}`, markdown: window.MuleFreeze.appealPack(fr, id), reportId: `release-request-${id}` }); }
+    catch (err) { console.error(err); toast('The release request could not be built for this account.'); }
   }
 
   // collapsible cards that remember their open/closed state across re-renders
@@ -1159,6 +1204,7 @@
       </div>` : ''}
       ${box('i-ego', 'Counterparty network', `${(adj.get(id) || new Set()).size} direct`, `<div class="ego">${egoSvg(id)}</div><div class="hist">${histSvg(id)}</div>`)}
       ${box('i-why', 'Why this score', `${s.reasons.filter((r) => r.pts > 0).length} signals`, s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>')}
+      ${(() => { const fr = freezeResult(); if (!fr) return ''; const row = fr.accounts.get(id); return box('i-freeze', 'Proportionate action', row ? row.actionLabel : 'no traced money', window.MuleFreeze.inspectorHTML(fr, id) + (row ? `<div class="insp-actions"><button class="sarbtn" data-appeal="1">Release request (appeal pack)</button></div>` : '')); })()}
       ${box('i-prof', 'Profile', '', `<div class="stats">
         <div><span>Inflow</span><b>${inrShort(f.inAmt)}</b></div>
         <div><span>Outflow</span><b>${inrShort(f.outAmt)}</b></div>
@@ -1172,6 +1218,7 @@
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
     $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
+    $$('#tab-inspect [data-appeal]').forEach((b) => (b.onclick = () => openAppeal(id)));
     wireCopilot(id, c);
     wireBoxes('#tab-inspect');
   }
@@ -1284,6 +1331,30 @@
     $$('#viewSeg button').forEach((x) => x.classList.toggle('on', x === b));
     S.view = b.dataset.view; renderLegend();
   }));
+
+  // ---------- load your own transactions (CSV, parsed in the browser) ----------
+  if (window.MuleCSV && $('#csvBtn')) {
+    $('#csvBtn').onclick = () => $('#csvFile').click();
+    $('#csvFile').onchange = (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        let out;
+        try { out = window.MuleCSV.load(String(reader.result), E, { name: file.name }); } catch (err) { console.error(err); toast('That file could not be read as CSV.'); return; }
+        $('#csvInfo').innerHTML = window.MuleCSV.toHTML(out.validation);
+        if (!out.ok) { toast('The file was not loaded. See the import notes under Dataset.'); return; }
+        S.csv = file.name; S.data = out.data; S.injectCount = 0;
+        S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
+        rescore(); buildGraph(true); renderAll();
+        toast(`Loaded ${file.name}: ${S.data.txns.length.toLocaleString('en-IN')} transactions, ${S.res.flagged.size} alerts.`);
+      };
+      reader.readAsText(file);
+      ev.target.value = '';
+    };
+  }
+  S.ext = {};
+  ['cashout', 'redteam'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   $('#regen').onclick = () => { const s = Math.floor(Math.random() * 9000) + 1000; $('#seed').value = s; load(s); };
   $('#seed').onchange = (e) => load(+e.target.value || 2029);
   $('#inject').onclick = () => {

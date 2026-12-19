@@ -332,3 +332,37 @@ code { font-family: var(--mono); }
 .dock-legend .sw { margin-left: 4px; }
 .dock-ctl { margin-left: auto; }
 .dock-ctl b { min-width: 0; }
+
+/* ---------- investigation suite modules ---------- */
+.csvrow { gap: 6px; }
+.csvrow a.ghost { display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid var(--line2); border-radius: 3px; color: var(--muted); text-decoration: none; font: 500 11px var(--mono); }
+.csvrow a.ghost:hover { border-color: var(--accent); color: #bfeefc; }
+#csvInfo { font: 11px/1.45 var(--mono); color: var(--muted); }
+.csvimport-summary { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; }
+.csvimport-fail { border-color: rgba(255, 77, 94, 0.5); }
+.csvimport-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0; }
+.csvimport-facts dt { color: var(--dim); } .csvimport-facts dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.csvimport-errors { color: #ff8b95; margin: 4px 0 0 14px; padding: 0; } .csvimport-warnings { color: var(--amber); margin: 4px 0 0 14px; padding: 0; }
+.csvimport-columns summary { cursor: pointer; color: var(--dim); }
+
+.freeze-headline, .cashout-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.freeze-stat, .cashout-kpi { border: 1px solid var(--line); border-radius: 3px; padding: 7px 8px; background: rgba(255, 255, 255, 0.015); }
+.freeze-stat b, .cashout-kpi b { display: block; font: 600 16px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.freeze-stat span, .cashout-kpi span { font-size: 10.5px; color: var(--muted); line-height: 1.3; display: block; margin-top: 2px; }
+.freeze-table, .cashout-table, .redteam-table, .external-table { width: 100%; border-collapse: collapse; font: 11px var(--mono); font-variant-numeric: tabular-nums; margin-top: 6px; }
+.freeze-table th, .cashout-table th, .redteam-table th { text-align: left; color: var(--dim); font-weight: 500; border-bottom: 1px solid var(--line); padding: 4px 4px; white-space: nowrap; }
+.freeze-table td, .cashout-table td, .redteam-table td { border-bottom: 1px solid rgba(255, 255, 255, 0.04); padding: 4px 4px; color: var(--text); }
+.freeze-table tr[data-id] { cursor: pointer; } .freeze-table tr[data-id]:hover td { background: rgba(76, 194, 230, 0.06); }
+.cashout, .redteam, .freeze-summary { overflow-x: auto; }
+.cashout-typ { color: var(--muted); }
+.freeze-card { font-size: 12px; line-height: 1.5; }
+.freeze-head { font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
+.freeze-note { color: var(--muted); margin: 4px 0; }
+.freeze-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 10px; margin: 6px 0; }
+.freeze-kv span { color: var(--dim); font-size: 10.5px; display: block; } .freeze-kv b { font: 500 12.5px var(--mono); color: var(--text); }
+.freeze-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line2); color: var(--text); text-transform: none; letter-spacing: 0; }
+.freeze-badge-full, .freeze-badge-danger { border-color: rgba(255,77,94,.6); color: #ff8b95; }
+.freeze-badge-lien, .freeze-badge-warn { border-color: rgba(255,176,32,.6); color: var(--amber); }
+.freeze-reasons { margin: 4px 0 4px 14px; padding: 0; color: var(--muted); } .freeze-why { color: var(--muted); margin: 4px 0 0; }
+.redteam-chart { width: 100%; height: auto; margin-top: 8px; }
+.redteam-chart text { fill: var(--muted); font: 10px var(--mono); }

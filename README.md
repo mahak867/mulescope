@@ -42,6 +42,34 @@ Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Rule
 
 Honest reading: supervised models score near-perfectly on held-out synthetic graphs, which mostly shows our generator's mules are learnable. The unseen-pattern test matters more: the GNN alone misses half of a laundering style it never saw, while the rules still catch it. That is why MuleScope blends them, and why the GNN can only raise a score, never remove a reason code.
 
+### Money stopped before cash-out (seeds 101–120)
+
+`scripts/eval_cashout.js` replays each 30-day timeline every 6 hours of simulated time and re-runs the scoring engine on only the transactions seen so far, then checks how much laundered value had already left each ring (ATM, wallet off-ramp, transfers out) when it was first flagged.
+
+| | MuleScope (rules, streaming) | Legacy volume rule |
+|---|---|---|
+| Rings flagged during the month | **160 / 160** | 113 / 160 |
+| Median hours from ring start to first alert | **31.9h** | 223.3h |
+| Laundered value not yet cashed out at first alert | **96.7%** | 70.9% |
+| Same, once most of the ring is flagged | 81.6% | – |
+| Cash-out stopped by freezing only flagged accounts (lower bound) | 66.1% | 45.2% |
+| Innocent accounts alerted during the replay, per dataset | **2.8** | 151 |
+
+On the rings both flag, MuleScope alerts a median 126 hours earlier, and ₹2.09 crore less (₹10.5 lakh per dataset) leaves before the first alert. The GraphSAGE blend is not used for streaming: it was trained on complete 30-day graphs and over-alerts on accounts with little history in early windows (551 innocent accounts alerted during the seed 2029 replay, against 3 for the rules). Results are in `public/model/cashout.json`; `public/cashout.js` renders them.
+### Red team: mules that adapt (seeds 101–120)
+
+`public/redteam.js` rewrites only the planted rings (normal accounts, their transactions and every label stay as generated): L1 splits ring payments into pieces under ₹10,000, L2 makes every mule wait 26–50 h before forwarding, L3 gives mules a normal life (salary, shopping, bills, P2P) and has them keep a 10–25% cut, L4 combines all three and also skips hops on layering chains and re-homes mules at their main payee's bank. Pooled precision / recall at threshold 50:
+
+| Level | Rules | Rules + GNN (shipped) | Rules + hardened GNN |
+|---|---|---|---|
+| L0 none | 95.2% / 85.5% | 95.7% / 99.8% | 95.7% / 99.7% |
+| L1 split | 94.5% / 74.0% | 95.7% / 99.8% | 95.7% / 99.7% |
+| L2 slow | 76.9% / 14.3% | 83.3% / 22.3% | 95.8% / 99.5% |
+| L3 blend | 88.0% / 32.9% | 78.1% / 40.4% | 94.6% / 98.8% |
+| L4 all | 0% / 0% | 0% / 0% | 95.0% / 98.4% |
+
+The hardened GNN (`public/model/gnn_hardened.json`, same architecture) is trained on seeds 1–40 at all five levels with its threshold picked on seeds 41–50 (`ml/export_redteam.js`, `ml/train_hardened.py`). It ties the shipped model on validation but misses 2 more of 1,278 mules at L0 on the held-out seeds, so it is kept as an opt-in model rather than the default. It has only met the tactics it was trained on. Reproduce with `node scripts/redteam_eval.js`.
+
 ## Why it matters
 
 - Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).
@@ -90,6 +118,21 @@ Alerts above the threshold are grouped into clusters (connected components among
 5. Press **⚡ Inject mule ring**: a brand-new ring is planted and caught in milliseconds.
 6. Toggle **vs truth** to show true positives, false positives and missed mules honestly.
 
+## Proportionate freeze (lien on the traced amount, not the whole account)
+
+Freezing every account that received a slice of fraud money locks out shopkeepers, businesses and payroll recipients who were simply paid. `public/freeze.js` (`window.MuleFreeze`) follows the money and recommends the lightest action that still secures it:
+
+- **Trace:** starts from reported victim credits into a flagged cluster (or, for rings with no reported credit, every credit entering the ring from outside), then walks transfers in time order with a **pro-rata (balance-share) rule**: each debit carries the sender's tainted share of balance at that moment. Hops inside one ring are free; up to 3 hops beyond it are followed. Whatever reaches an ATM or off-ramp, or leaves the horizon, is booked to a named bucket, so value is conserved (checked in `scripts/test_freeze.js`). A harsher `taint-first` rule is available for comparison.
+- **Classify:** mule (flagged ring core), likely complicit, innocent receiver (KYC merchant / payroll / business, or a normal-history account that kept the money), victim / origin, unclear.
+- **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
+
+Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+## Load your own transactions
+
+`public/csvimport.js` (`window.MuleCSV`) reads a CSV in the browser; nothing is uploaded. It detects columns by name (sender / receiver account, amount, timestamp, optional banks and a label such as `is_laundering`, `mule` or `fraud`), and also understands the IBM AML synthetic header and PaySim's `nameOrig` / `nameDest` / `step` / `isFraud`. Unknown bank names map to the six demo banks by a stable hash, timestamps are scaled into the 30-day window, and files without labels run with truth-based metrics switched off. Malformed rows are skipped and reported by line; files are capped at 50,000 transactions. Try `public/samples/sample_transactions.csv` (synthetic, seed 2029, written by `scripts/make_sample_csv.js`): it reproduces the built-in numbers exactly. Tests: `node scripts/test_csvimport.js`.
+
+Format support credits: IBM AMLworld synthetic transactions (Altman et al., [arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) for the column layout, and PaySim (Lopez-Rojas et al., 2016) for its column names. No rows from either dataset are included.
+
 ## Run locally
 
 ```bash
@@ -105,7 +148,13 @@ public/index.html   UI shell
 public/app.js       canvas force graph, panels, live demo controls
 public/engine.js    synthetic data generator, features, scoring, evaluation (browser + Node)
 scripts/evaluate.js multi-seed evaluation, single-bank vs consortium
+public/cashout.js   streaming replay: time to first alert, value still inside rings (browser + Node)
+scripts/eval_cashout.js  20-seed cash-out timing evaluation -> public/model/cashout.json
 scripts/test.js     CI quality gate
+public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark and table
+public/freeze.js    proportionate freeze / lien recommendations and appeal pack
+scripts/test_freeze.js  tests for public/freeze.js
+public/csvimport.js CSV import (own transaction files), sample in public/samples/
 ```
 
 ## Next steps
@@ -124,4 +173,5 @@ All data is synthetic. Bank names are fictional.
 | [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric) | 24k | GraphSAGE scorer trained in `ml/train.py`, run in the browser (`public/model/`) |
 | [yzhao062/pyod](https://github.com/yzhao062/pyod) / [pygod-team/pygod](https://github.com/pygod-team/pygod) | 10k / 1.5k | Isolation Forest baseline in the model benchmark |
 | [neo4j/graph-data-science](https://github.com/neo4j/graph-data-science) | 830 | Target graph store for multi-hop queries at bank scale |
+| Equitable tracing rules (pro-rata and first-in-first-out, as discussed in trust-law tracing cases) | n/a | The balance-share and taint-first rules in `public/freeze.js` (own implementation) |
 | [OpenMined/PSI](https://github.com/OpenMined/PSI) | 154 | Planned private set intersection for privacy-safe cross-bank joins |

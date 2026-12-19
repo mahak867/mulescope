@@ -6,6 +6,10 @@ MuleScope finds money-mule networks that hide across several banks. It builds a 
 
 Everything runs in the browser. No backend, no API keys, no real data.
 
+**Live demo:** https://mulescope-psi.vercel.app (no sign-in; works on desktop and phone). Guided 90-second tour: https://mulescope-psi.vercel.app/?tour=1
+
+**Try this in 60 seconds:** press **Inject mule ring** (a new ring is planted and caught live), set **Red team** to **L4 All combined** and switch **Scoring** to **Hardened**, then press **View what Bank A sees** to compare one bank against the consortium. In the **Inspector** tab, open **Decision audit log** and press **Verify chain**, then **Tamper test**.
+
 ## Results (threshold 50, 20 unseen datasets)
 
 | | Rules + GNN (default) | Rules only | Legacy volume rule |
@@ -18,6 +22,8 @@ Everything runs in the browser. No backend, no API keys, no real data.
 | Ring members mapped into one cluster | **99.3%** | 86.1% | – |
 
 **One bank alone** (same models, only that bank's own transactions): rules recall 53.7%; with its own GNN, recall rises to 99.1% but only **23%** of each ring is mapped together, against 99% with the shared graph. A single bank can spot its own suspicious accounts but cannot see the ring.
+
+Figures in this table are pooled over all 20 datasets. The live app shows the per-dataset mean ± SD for the same seeds (precision 95.8 ± 1.3, recall 99.9 ± 0.5, F1 97.8 ± 0.6), and the scores for the one dataset on screen (seed 2029: precision 95.3%, recall 100%, 3 false positives).
 
 Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Rule weights were tuned on seed 2029; the GNN trained on seeds 1–40 and picked its threshold on 41–50. All numbers come from seeds 101–120, which neither ever saw. Reproduce with `npm run eval` and `ml/train.py`.
 

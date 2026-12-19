@@ -229,7 +229,7 @@
     d3.select(canvas).transition().duration(ms).call(zoom.transform, t);
   }
 
-  const zoom = d3.zoom().scaleExtent([0.2, 12]).on('zoom', (ev) => { transform = ev.transform; });
+  const zoom = d3.zoom().scaleExtent([0.2, 12]).on('zoom', (ev) => { transform = ev.transform; const z = document.getElementById('zoomPct'); if (z) z.textContent = Math.round(transform.k * 100) + '%'; });
   d3.select(canvas).call(zoom).on('dblclick.zoom', null);
   canvas.addEventListener('click', (ev) => {
     const r = canvas.getBoundingClientRect();
@@ -261,6 +261,7 @@
     setFocus(ids, `${id} and ${ids.length - 1} direct counterparties`, !fromGraph || ids.length > 1);
     renderInspector();
     showTab('inspect');
+    $$('#stream .srow').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
   }
 
   // ---------- panels ----------
@@ -276,17 +277,62 @@
     for (const x of S.data.txns) value += x.amt;
     let atRisk = 0;
     for (const id of S.res.flagged) atRisk += S.res.scores.get(id).f.inAmt;
+    const m = S.res.metrics;
+    let crossHi = 0;
+    for (const x of S.data.txns) { if (x.amt < 10000) continue; const a = S.data.byId.get(x.src), b = S.data.byId.get(x.dst); if (!a.system && !b.system && a.bank !== b.bank) crossHi++; }
     const cells = [
+      ['Alerts', S.res.flagged.size + ' active', 'w lead'],
       ['Accounts', accts.length.toLocaleString('en-IN')],
       ['Banks', E.BANKS.length],
       ['Transactions', S.data.txns.length.toLocaleString('en-IN')],
       ['Value moved', inrShort(value)],
-      ['Planted rings', S.data.rings.length],
-      ['Alerts', S.res.flagged.size, true],
-      ['Value through alerts', inrShort(atRisk), true],
+      ['Planted rings', `${m.ringsHit}/${m.rings}`, 'g'],
+      ['Value through alerts', inrShort(atRisk), 'w'],
+      ['Precision', pct(m.precision), 'g'],
+      ['Recall', pct(m.recall), 'g'],
+      ['False positives', m.fp],
+      ['Cross-bank transfers ≥ ₹10k', crossHi.toLocaleString('en-IN')],
+      ['Visibility', S.scope === 'bank' ? 'single bank' : 'consortium'],
+      ['Model', S.model === 'gnn' && S.models ? 'rules + GraphSAGE' : 'rules'],
       ['Scored in', S.lastMs.toFixed(0) + ' ms'],
     ];
-    $('#strip').innerHTML = cells.map(([k, v, w]) => `<div class="${w ? 'warn' : ''}"><b>${v}</b><span>${k}</span></div>`).join('');
+    const one = cells.map(([k, v, c]) => `<span class="${c || ''}">${k}<b>${v}</b></span>`).join('');
+    $('#tickerTrack').innerHTML = one + one;
+    $('#statusText').textContent = `Scored ${accts.length} accounts in ${S.lastMs.toFixed(0)} ms`;
+  }
+
+  // per-account daily money flow (30 bins), for the alert-stream sparklines
+  function dailyFlow() {
+    if (S.daily && S.daily.n === S.data.txns.length) return S.daily.map;
+    const map = new Map();
+    const days = Math.ceil(E.HOURS / 24);
+    const add = (id, t, amt) => { let a = map.get(id); if (!a) { a = new Float64Array(days); map.set(id, a); } a[Math.min(days - 1, Math.floor(t / 24))] += amt; };
+    for (const x of S.data.txns) { add(x.src, x.t, x.amt); add(x.dst, x.t, x.amt); }
+    S.daily = { n: S.data.txns.length, map };
+    return map;
+  }
+  function spark(arr, color) {
+    if (!arr) return '<svg></svg>';
+    const max = Math.max(...arr) || 1, w = 64, h = 18, n = arr.length;
+    const pts = [...arr].map((v, i) => `${(i / (n - 1) * w).toFixed(1)},${(h - 1 - (v / max) * (h - 3)).toFixed(1)}`).join(' ');
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="0,${h - 1} ${pts} ${w},${h - 1}" fill="${color}18" stroke="none"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1"/></svg>`;
+  }
+  function renderStream() {
+    const rows = [...S.res.flagged].map((id) => S.res.scores.get(id)).sort((a, b) => b.score - a.score);
+    $('#streamCount').textContent = rows.length;
+    const daily = dailyFlow();
+    const sev = (sc) => (sc >= 90 ? COLORS.red : sc >= 70 ? '#ff7a45' : COLORS.amber);
+    $('#stream').innerHTML = rows.map((s) => {
+      const top = s.reasons.find((r) => r.pts > 0);
+      const c = sev(s.score);
+      return `<div class="srow${S.selected === s.id ? ' on' : ''}" data-id="${s.id}"><i class="sev" style="background:${c}"></i><div class="who"><b>${s.id}</b><small>${top ? top.code + ' · ' + E.REASONS[top.code].label : ''}</small></div>${spark(daily.get(s.id), c)}<span class="sc" style="color:${c}">${s.score}</span></div>`;
+    }).join('') || '<p class="empty" style="padding:8px 12px">No alerts at this threshold.</p>';
+    $$('#stream .srow').forEach((el) => (el.onclick = () => selectAccount(el.dataset.id)));
+  }
+
+  function renderGraphInfo() {
+    const multi = S.res.clusters.filter((c) => c.size > 1).length;
+    $('#graphInfo').innerHTML = `<span class="tag">Force-directed · <b>${nodes.length}</b> accounts · <b>${links.length}</b> links</span><span class="tag">Clusters <b>${multi}</b></span><span class="tag">Zoom <b id="zoomPct">${Math.round(transform.k * 100)}%</b></span>`;
   }
 
   function renderLegend() {
@@ -303,36 +349,36 @@
     const x = (th) => pl + ((th - 5) / 90) * (w - pl - 8);
     const y = (v) => pt + (1 - v) * (h - pt - pb);
     const line = (key) => curve.map((p, i) => `${i ? 'L' : 'M'}${x(p.th).toFixed(1)},${y(p[key]).toFixed(1)}`).join('');
-    const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${pl}" x2="${w - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#242840"/><text x="2" y="${y(v) + 3}">${v * 100 | 0}%</text>`).join('');
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${pl}" x2="${w - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#1a202c"/><text x="2" y="${y(v) + 3}">${v * 100 | 0}%</text>`).join('');
     const ticks = [10, 30, 50, 70, 90].map((t) => `<text x="${x(t) - 6}" y="${h - 5}">${t}</text>`).join('');
     return `<svg viewBox="0 0 ${w} ${h}">${grid}${ticks}
-      <path d="${line('precision')}" fill="none" stroke="#3ddc97" stroke-width="2"/>
-      <path d="${line('recall')}" fill="none" stroke="#7b78ff" stroke-width="2"/>
+      <path d="${line('precision')}" fill="none" stroke="#3ddc97" stroke-width="1.6"/>
+      <path d="${line('recall')}" fill="none" stroke="#4cc2e6" stroke-width="1.6"/>
       <path d="${line('f1')}" fill="none" stroke="#ffb020" stroke-width="1.4" stroke-dasharray="4 3"/>
       <line x1="${x(S.th)}" x2="${x(S.th)}" y1="${pt}" y2="${h - pb}" stroke="#ff4d5e" stroke-dasharray="3 3"/>
-      <text x="${pl + 6}" y="${pt + 10}" style="fill:#3ddc97">precision</text><text x="${pl + 76}" y="${pt + 10}" style="fill:#7b78ff">recall</text><text x="${pl + 130}" y="${pt + 10}" style="fill:#ffb020">F1</text></svg>`;
+      <text x="${pl + 6}" y="${pt + 10}" style="fill:#3ddc97">precision</text><text x="${pl + 76}" y="${pt + 10}" style="fill:#4cc2e6">recall</text><text x="${pl + 130}" y="${pt + 10}" style="fill:#ffb020">F1</text></svg>`;
   }
 
   function renderMetrics() {
     const m = S.res.metrics, b = S.res.baseline;
     const bank = S.scope === 'bank' ? S.res : S.other, cons = S.scope === 'bank' ? S.other : S.res;
     const fpReduction = b.fp ? 1 - m.fp / b.fp : 0;
+    const gm = S.alt ? (S.model === 'gnn' ? m : S.alt.metrics) : null, rm = S.alt ? (S.model === 'gnn' ? S.alt.metrics : m) : null;
     $('#tab-metrics').innerHTML = `
-      <h3>Detection quality <small style="text-transform:none;color:var(--dim)">· vs planted ground truth</small></h3>
+      ${box('quality', 'Detection quality', 'vs planted ground truth', `
       <div class="kpis">
         <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
         <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
-        <div class="kpi ${m.fp > 5 ? 'bad' : ''}"><span>False positives</span><b>${m.fp}</b><small>${m.hubFP} on merchants / payroll · FPR ${pct(m.fpr)}</small></div>
-        <div class="kpi"><span>Rings detected</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}</small></div>
+        <div class="kpi ${m.fp > 5 ? 'bad' : ''}"><span>False pos.</span><b>${m.fp}</b><small>${m.hubFP} on merchants / payroll · FPR ${pct(m.fpr)}</small></div>
+        <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}</small></div>
       </div>
       <div class="confusion">
         <div><b style="color:var(--red)">${m.tp}</b><span>True positive</span></div>
         <div><b style="color:var(--amber)">${m.fp}</b><span>False positive</span></div>
         <div><b style="color:var(--violet)">${m.fn}</b><span>Missed</span></div>
         <div><b>${m.tn}</b><span>True negative</span></div>
-      </div>
-
-      <h3>vs legacy volume rule</h3>
+      </div>`)}
+      ${box('legacy', 'vs legacy volume rule', `−${pct(fpReduction)} false positives`, `
       <table class="compare">
         <tr><th></th><th>MuleScope</th><th>Volume rule</th></tr>
         <tr><td>Precision</td><td class="us">${pct(m.precision)}</td><td class="them">${pct(b.precision)}</td></tr>
@@ -340,30 +386,35 @@
         <tr><td>False positives</td><td class="us">${m.fp}</td><td class="them">${b.fp}</td></tr>
         <tr><td>Merchants / payroll flagged</td><td class="us">${m.hubFP}</td><td class="them">${b.hubFP}</td></tr>
       </table>
-      <div class="callout">The volume rule (≥25 counterparties or ≥₹5 L moved) raised <b>${b.fp}</b> false alarms, <b>${b.hubFP}</b> of them on legitimate merchants and payroll. MuleScope cuts false positives by <b>${pct(fpReduction)}</b> while catching ${(m.recall / Math.max(0.001, b.recall)).toFixed(1)}× more mules.</div>
-
-      <h3>Single bank vs consortium</h3>
+      <div class="callout">The volume rule (≥25 counterparties or ≥₹5 L moved) raised <b>${b.fp}</b> false alarms, <b>${b.hubFP}</b> of them on legitimate merchants and payroll. MuleScope cuts false positives by <b>${pct(fpReduction)}</b> while catching ${(m.recall / Math.max(0.001, b.recall)).toFixed(1)}× more mules.</div>`)}
+      ${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
       <table class="compare">
         <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
         <tr><td>Recall</td><td class="them">${pct(bank.metrics.recall)}</td><td class="us">${pct(cons.metrics.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(bank.metrics.precision)}</td><td class="us">${pct(cons.metrics.precision)}</td></tr>
         <tr><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
       </table>
-      <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>
-
-      ${S.alt ? (() => { const g = S.model === 'gnn' ? m : S.alt.metrics, r = S.model === 'gnn' ? S.alt.metrics : m; return `
-      <h3>Reason codes vs + graph neural network</h3>
+      <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>`)}
+      ${S.alt ? box('gnn', 'Rules vs + graph neural network', `recall ${pct(rm.recall)} → ${pct(gm.recall)}`, `
       <table class="compare">
         <tr><th></th><th>Rules only</th><th>Rules + GNN</th></tr>
-        <tr><td>Recall</td><td>${pct(r.recall)}</td><td class="us">${pct(g.recall)}</td></tr>
-        <tr><td>Precision</td><td>${pct(r.precision)}</td><td class="us">${pct(g.precision)}</td></tr>
-        <tr><td>False positives</td><td>${r.fp}</td><td class="us">${g.fp}</td></tr>
+        <tr><td>Recall</td><td>${pct(rm.recall)}</td><td class="us">${pct(gm.recall)}</td></tr>
+        <tr><td>Precision</td><td>${pct(rm.precision)}</td><td class="us">${pct(gm.precision)}</td></tr>
+        <tr><td>False positives</td><td>${rm.fp}</td><td class="us">${gm.fp}</td></tr>
       </table>
-      <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`; })() : ''}
-
-      <h3>Precision / recall by threshold</h3>
-      <div class="chart">${curveSvg(S.res.curve)}</div>
+      <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
+      ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
     `;
+    wireBoxes('#tab-metrics');
+  }
+
+  // collapsible cards that remember their open/closed state across re-renders
+  S.closed = new Set();
+  function box(key, title, note, body) {
+    return `<details class="box" data-box="${key}"${S.closed.has(key) ? '' : ' open'}><summary>${title}${note ? `<em>${note}</em>` : ''}</summary><div class="in">${body}</div></details>`;
+  }
+  function wireBoxes(root) {
+    $$(root + ' details.box').forEach((d) => d.addEventListener('toggle', () => { if (d.open) S.closed.delete(d.dataset.box); else S.closed.add(d.dataset.box); }));
   }
 
   function scoreStyle(sc) {
@@ -525,7 +576,7 @@
   }
 
   function renderAll() {
-    renderStrip(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
+    renderStrip(); renderStream(); renderGraphInfo(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
   }
 
   // ---------- controls ----------

@@ -8,14 +8,16 @@
   const inrShort = (x) => x >= 1e7 ? '₹' + (x / 1e7).toFixed(2) + ' Cr' : x >= 1e5 ? '₹' + (x / 1e5).toFixed(1) + ' L' : inr(x);
   const pct = (x) => (x * 100).toFixed(1) + '%';
   const when = (t) => { const d = Math.floor(t / 24) + 1, h = Math.floor(t % 24), m = Math.floor((t % 1) * 60); return `D${d} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
-  const COLORS = { slate: '#353a55', red: '#ff4d5e', amber: '#ffb020', violet: '#b18cff', teal: '#36c5d6', green: '#3ddc97', accent: '#7b78ff' };
+  const COLORS = { slate: '#2b3445', red: '#ff4d5e', amber: '#ffb020', violet: '#b18cff', teal: '#36c5d6', green: '#3ddc97', accent: '#4cc2e6' };
+  const TYPO_COLOR = { 'Round-tripping loop': '#b18cff', 'Structuring / smurfing': '#ffb020', 'Collector fan-out': '#ff4d5e', 'Cross-bank layering': '#ff7a45', 'Pass-through network': '#ff6b81' };
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const HUB_KINDS = new Set(['merchant', 'biller', 'payroll', 'business']);
   const RING_TYPES = ['collector', 'layering', 'smurf', 'cycle'];
 
   const S = {
     seed: 2029, th: 50, scope: 'consortium', view: 'risk', model: 'gnn', models: null,
     data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
-    pulse: new Map(), injectCount: 0,
+    pulse: new Map(), injectCount: 0, motion: !reduceMotion, hover: null,
   };
 
   // ---------- data / scoring ----------
@@ -90,6 +92,7 @@
     if (fresh) { for (let i = 0; i < 220; i++) sim.tick(); }
     sim.alpha(fresh ? 0.25 : 0.5).restart();
     if (fresh) fitTo(nodes, 0);
+    pulseKey = '';
   }
 
   // layout only: alerts drift to an outer orbit so mule clusters separate from the legitimate economy
@@ -115,9 +118,30 @@
     return COLORS.slate;
   }
 
-  let dash = 0;
+  // ---------- renderer: recessed micro-nodes, cluster halos, flow pulses ----------
+  let dash = 0, pulseEdges = [], pulseKey = '';
+  function pickPulseEdges() {
+    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model;
+    if (key === pulseKey) return pulseEdges;
+    pulseKey = key;
+    const flagged = S.res.flagged, bankScope = S.scope === 'bank';
+    const cand = [];
+    for (const l of links) {
+      if (bankScope && l.cross) continue;
+      const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
+      const fast = l.amt / l.n >= 10000;
+      if (!(risky || (fast && l.cross))) continue;
+      cand.push({ l, risky, w: (risky ? 1e9 : 0) + l.amt, speed: 0.12 + Math.min(0.35, Math.log10(l.amt / l.n) / 18), off: Math.random() });
+    }
+    cand.sort((a, b) => b.w - a.w);
+    pulseEdges = cand.slice(0, 420);
+    return pulseEdges;
+  }
+  function drawR(n, isF) { return isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42; }
+
   function draw() {
-    dash = (dash + 0.6) % 1000;
+    const now = performance.now();
+    if (S.motion) dash = (dash + 0.6) % 1000;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.translate(W / 2 + transform.x, H / 2 + transform.y);
@@ -127,7 +151,7 @@
     const focus = S.focus;
     const bankScope = S.scope === 'bank';
 
-    // faint background edges, one path
+    // hairline background edges
     ctx.beginPath();
     for (const l of links) {
       if (bankScope && l.cross) continue;
@@ -135,20 +159,20 @@
       if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
       ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
     }
-    ctx.strokeStyle = focus ? 'rgba(140,145,190,0.025)' : 'rgba(140,145,190,0.055)';
-    ctx.lineWidth = 0.6 / k;
+    ctx.strokeStyle = focus ? 'rgba(110,130,160,0.02)' : 'rgba(110,130,160,0.05)';
+    ctx.lineWidth = 0.5 / k;
     ctx.stroke();
 
-    // cross-bank edges hidden in single-bank view: draw as ghost dashes
+    // cross-bank edges a single bank cannot see: ghost dashes
     if (bankScope) {
       ctx.beginPath();
       for (const l of links) if (l.cross && flagged.has(l.source.id) && flagged.has(l.target.id)) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
       ctx.setLineDash([3 / k, 5 / k]);
       ctx.strokeStyle = 'rgba(177,140,255,0.25)';
-      ctx.lineWidth = 0.8 / k; ctx.stroke(); ctx.setLineDash([]);
+      ctx.lineWidth = 0.7 / k; ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // risky edges
+    // risky edges (between two alerts)
     ctx.beginPath();
     for (const l of links) {
       if (bankScope && l.cross) continue;
@@ -156,10 +180,10 @@
       if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
       ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
     }
-    ctx.strokeStyle = focus ? 'rgba(255,77,94,0.15)' : 'rgba(255,77,94,0.45)';
-    ctx.lineWidth = 1.1 / k; ctx.stroke();
+    ctx.strokeStyle = focus ? 'rgba(255,77,94,0.12)' : 'rgba(255,77,94,0.32)';
+    ctx.lineWidth = 0.8 / k; ctx.stroke();
 
-    // focused edges with moving dashes in the direction of money
+    // focused edges: moving dashes in the direction of money
     if (focus) {
       for (const l of links) {
         if (!(focus.has(l.source.id) && focus.has(l.target.id))) continue;
@@ -170,53 +194,147 @@
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
         ctx.setLineDash([4 / k, 4 / k]);
         ctx.lineDashOffset = -dash / k;
-        ctx.strokeStyle = risky ? 'rgba(255,77,94,0.95)' : 'rgba(123,120,255,0.6)';
-        ctx.lineWidth = Math.min(3.2, 0.8 + Math.log10(l.amt) / 3) / k;
+        ctx.strokeStyle = risky ? 'rgba(255,77,94,0.9)' : 'rgba(76,194,230,0.55)';
+        ctx.lineWidth = Math.min(2.6, 0.7 + Math.log10(l.amt) / 3.5) / k;
         ctx.stroke();
       }
       ctx.setLineDash([]);
     }
 
-    // nodes
-    const now = performance.now();
+    // flow pulses: particles travel sender → receiver on high-velocity cross-bank and alert-to-alert edges
+    if (S.motion && !focus) {
+      const t = now / 1000;
+      const drawSet = (risky) => {
+        ctx.beginPath();
+        for (const p of pickPulseEdges()) {
+          if (p.risky !== risky) continue;
+          const l = p.l;
+          const fwd = l.dirs.has(l.source.id);
+          const a = fwd ? l.source : l.target, b = fwd ? l.target : l.source;
+          const ph = (t * p.speed + p.off) % 1;
+          const ph0 = Math.max(0, ph - 0.06);
+          ctx.moveTo(a.x + (b.x - a.x) * ph0, a.y + (b.y - a.y) * ph0);
+          ctx.lineTo(a.x + (b.x - a.x) * ph, a.y + (b.y - a.y) * ph);
+        }
+        ctx.strokeStyle = risky ? 'rgba(255,110,120,0.95)' : 'rgba(76,194,230,0.8)';
+        ctx.lineWidth = (risky ? 1.8 : 1.3) / k;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      };
+      drawSet(false); drawSet(true);
+    }
+
+    // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts
     for (const n of nodes) {
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const dim = focus && !focus.has(n.id);
-      ctx.globalAlpha = dim ? 0.12 : 1;
-      const r = n.r + (isF ? 1.4 : 0);
+      const r = drawR(n, isF);
+      ctx.globalAlpha = dim ? 0.1 : isF ? 1 : 0.75;
       if (isF && !dim) {
-        ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,60,90,0.12)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,60,90,0.08)'; ctx.fill();
+        ctx.lineWidth = 0.6 / k; ctx.strokeStyle = 'rgba(255,110,120,0.55)'; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
       ctx.fillStyle = nodeColor(n); ctx.fill();
-      if (s.f.hub) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
-      if (S.selected === n.id) { ctx.lineWidth = 2.4 / k; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+      if (s.f.hub) { ctx.lineWidth = 1 / k; ctx.strokeStyle = COLORS.teal; ctx.stroke(); }
+      if (S.hover === n.id && !isF) { ctx.lineWidth = 1 / k; ctx.strokeStyle = 'rgba(217,222,232,0.8)'; ctx.stroke(); }
+      if (S.selected === n.id) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.2, 0, Math.PI * 2); ctx.lineWidth = 1.4 / k; ctx.strokeStyle = '#e8f6fc'; ctx.stroke(); }
       const p = S.pulse.get(n.id);
       if (p) {
         const age = (now - p) / 1000;
         if (age > 9) S.pulse.delete(n.id);
         else {
           const ph = (age % 1.2) / 1.2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 + ph * 16, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(123,120,255,${0.9 * (1 - ph)})`; ctx.lineWidth = 2 / k; ctx.stroke();
+          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 + ph * 14, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(76,194,230,${0.9 * (1 - ph)})`; ctx.lineWidth = 1.4 / k; ctx.stroke();
         }
       }
     }
     ctx.globalAlpha = 1;
 
-    // labels
-    ctx.font = `${11 / k}px IBM Plex Mono, monospace`;
+    // cluster halos: one hairline circle per multi-account cluster
+    const halos = [];
+    for (const c of S.res.clusters) {
+      if (c.size < 2) continue;
+      const pts = c.members.map((id) => nodeById.get(id)).filter(Boolean);
+      if (!pts.length) continue;
+      let cx = 0, cy = 0;
+      for (const q of pts) { cx += q.x; cy += q.y; }
+      cx /= pts.length; cy /= pts.length;
+      let rad = 0;
+      for (const q of pts) rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy));
+      rad += 9;
+      const inFocus = !focus || pts.some((q) => focus.has(q.id));
+      const col = TYPO_COLOR[c.typology] || COLORS.red;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.globalAlpha = inFocus ? 0.5 : 0.1;
+      ctx.strokeStyle = col; ctx.lineWidth = 0.7 / k; ctx.setLineDash([2 / k, 3 / k]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      if (inFocus) halos.push({ c, cx, cy, rad, col });
+    }
+
+    // account labels (world space)
+    ctx.font = `${10 / k}px IBM Plex Mono, monospace`;
     ctx.textBaseline = 'middle';
     for (const n of nodes) {
       const s = S.res.scores.get(n.id);
-      const show = S.selected === n.id || (focus && focus.has(n.id) && (flagged.has(n.id) || k > 1.3)) || (!focus && k > 2.2 && flagged.has(n.id)) || (!focus && k > 1 && s.f.hub && n.r > 6.5);
+      const isF = flagged.has(n.id);
+      const show = S.selected === n.id || (focus && focus.has(n.id) && (isF || k > 1.3)) || (!focus && k > 2.2 && isF) || (!focus && k > 1.4 && s.f.hub && n.r > 6.5);
       if (!show) continue;
-      ctx.fillStyle = s.f.hub && !flagged.has(n.id) ? 'rgba(143,230,240,0.85)' : 'rgba(232,233,242,0.92)';
-      ctx.fillText(n.id + (flagged.has(n.id) ? ` · ${s.score}` : ''), n.x + n.r + 4 / k, n.y);
+      ctx.fillStyle = s.f.hub && !isF ? 'rgba(143,230,240,0.85)' : 'rgba(217,222,232,0.92)';
+      ctx.fillText(n.id + (isF ? ` · ${s.score}` : ''), n.x + drawR(n, isF) + 4 / k, n.y);
+    }
+
+    // cluster tags (screen space so they stay crisp at any zoom)
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.font = '500 10px IBM Plex Mono, monospace';
+    for (const h of halos) {
+      const sx = W / 2 + transform.x + h.cx * k, sy = H / 2 + transform.y + (h.cy - h.rad) * k;
+      if (sx < -80 || sx > W + 80 || sy < -20 || sy > H + 20) continue;
+      const label = `${h.c.name} // ${h.c.typology.toUpperCase()} · ${h.c.size}`;
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(8,10,15,0.85)'; ctx.fillRect(sx - w / 2, sy - 16, w, 14);
+      ctx.strokeStyle = h.col; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.strokeRect(sx - w / 2 + 0.5, sy - 15.5, w - 1, 13); ctx.globalAlpha = 1;
+      ctx.fillStyle = h.col; ctx.textBaseline = 'middle'; ctx.fillText(label, sx - w / 2 + 5, sy - 9);
     }
     requestAnimationFrame(draw);
+  }
+
+  // hover tooltip
+  const tip = $('#tip');
+  canvas.addEventListener('mousemove', (ev) => {
+    if (!sim) return;
+    const r = canvas.getBoundingClientRect();
+    const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
+    const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
+    const n = ev.buttons ? null : sim.find(x, y, 10 / transform.k);
+    S.hover = n ? n.id : null;
+    if (!n) { tip.hidden = true; return; }
+    const s = S.res.scores.get(n.id), a = n.a, f = s.f;
+    const c = S.res.flagged.has(n.id) ? clusterOf(n.id) : null;
+    const st = s.score >= S.th ? ['Alert', COLORS.red] : s.score >= S.th - 15 ? ['Watchlist', COLORS.amber] : ['Normal', COLORS.green];
+    const top = s.reasons.filter((q) => q.pts > 0).slice(0, 2);
+    tip.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><b>${n.id}</b><b style="color:${st[1]}">${s.score} · ${st[0]}</b></div>
+      <div class="k"><span>Bank</span><span>${E.BANK_BY_CODE[a.bank].name}</span></div>
+      <div class="k"><span>In / out</span><span>${inrShort(f.inAmt)} / ${inrShort(f.outAmt)}</span></div>
+      ${c && c.size > 1 ? `<div class="k"><span>Cluster</span><span>${c.name}</span></div>` : ''}
+      ${f.hub ? '<div class="k"><span>Profile</span><span style="color:#8fe6f0">legit hub</span></div>' : ''}
+      ${top.map((q) => `<div style="color:var(--muted);margin-top:3px"><code style="color:#ff9aa4">${q.code}</code> ${E.REASONS[q.code].label}</div>`).join('')}`;
+    tip.hidden = false;
+    const px = ev.clientX - r.left + 14, py = ev.clientY - r.top + 14;
+    tip.style.left = Math.min(px, W - tip.offsetWidth - 8) + 'px';
+    tip.style.top = Math.min(py, H - tip.offsetHeight - 8) + 'px';
+  });
+  canvas.addEventListener('mouseleave', () => { tip.hidden = true; S.hover = null; });
+
+  function renderTools() {
+    const n = S.motion ? pickPulseEdges().length : 0;
+    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Flow pulses: on · <b>${n}</b> edges` : 'Flow pulses: paused'}</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
+    $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); renderTools(); };
+    $('#fitBtn').onclick = () => fitTo(S.focus ? [...S.focus].map((id) => nodeById.get(id)).filter(Boolean) : nodes);
   }
 
   function fitTo(list, ms = 600) {
@@ -576,7 +694,7 @@
   }
 
   function renderAll() {
-    renderStrip(); renderStream(); renderGraphInfo(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
+    renderStrip(); renderStream(); renderGraphInfo(); renderTools(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
   }
 
   // ---------- controls ----------
@@ -634,6 +752,7 @@
   }
 
   window.addEventListener('resize', resize);
+  if (!S.motion) document.body.classList.add('reduce');
   resize();
   Promise.all(['model/gnn.json', 'model/gnn-bank.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))))
     .then(([consortium, bank]) => { S.models = { consortium, bank }; })

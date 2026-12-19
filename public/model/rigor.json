@@ -1,0 +1,381 @@
+{
+  "protocol": "threshold fixed at 50 before testing; GNN trained on seeds 1-40, cut-off on 41-50; test seeds never used for training or tuning",
+  "test": {
+    "seeds": "101-120",
+    "gnnL0": {
+      "precision": {
+        "mean": 0.9575,
+        "sd": 0.0125,
+        "ci95": [
+          0.9516,
+          0.9634
+        ],
+        "n": 20
+      },
+      "recall": {
+        "mean": 0.9985,
+        "sd": 0.0047,
+        "ci95": [
+          0.9962,
+          1
+        ],
+        "n": 20
+      },
+      "f1": {
+        "mean": 0.9775,
+        "sd": 0.0061,
+        "ci95": [
+          0.9747,
+          0.9803
+        ],
+        "n": 20
+      }
+    },
+    "hardenedL4": {
+      "recall": {
+        "mean": 0.9842,
+        "sd": 0.0116,
+        "ci95": [
+          0.9788,
+          0.9896
+        ],
+        "n": 20
+      }
+    }
+  },
+  "extended": {
+    "seeds": "121-220",
+    "gnnL0": {
+      "precision": {
+        "mean": 0.9573,
+        "sd": 0.0142,
+        "ci95": [
+          0.9545,
+          0.9601
+        ],
+        "n": 100
+      },
+      "recall": {
+        "mean": 0.9992,
+        "sd": 0.0034,
+        "ci95": [
+          0.9985,
+          0.9999
+        ],
+        "n": 100
+      },
+      "f1": {
+        "mean": 0.9777,
+        "sd": 0.0074,
+        "ci95": [
+          0.9763,
+          0.9792
+        ],
+        "n": 100
+      }
+    },
+    "hardenedL4": {
+      "recall": {
+        "mean": 0.9881,
+        "sd": 0.0134,
+        "ci95": [
+          0.9855,
+          0.9908
+        ],
+        "n": 100
+      }
+    },
+    "rulesL4": {
+      "recall": {
+        "mean": 0.0018,
+        "sd": 0.0055,
+        "ci95": [
+          0.0007,
+          0.0028
+        ],
+        "n": 100
+      }
+    },
+    "moneyRecall": {
+      "mean": 1,
+      "sd": 0.0001,
+      "ci95": [
+        0.9999,
+        1
+      ],
+      "n": 100
+    },
+    "moneyRecallVolume": {
+      "mean": 0.7221,
+      "sd": 0.0742,
+      "ci95": [
+        0.7074,
+        0.7368
+      ],
+      "n": 100
+    }
+  },
+  "ablation": [
+    {
+      "code": "none",
+      "label": "Nothing removed",
+      "rules": {
+        "f1": 0.9007,
+        "precision": 0.9519,
+        "recall": 0.8562,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "G1",
+      "label": "Graph neural network",
+      "rules": null,
+      "gnn": {
+        "f1": 0.9007,
+        "precision": 0.9519,
+        "recall": 0.8562,
+        "fp": 2.75,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R1",
+      "label": "Rapid pass-through",
+      "rules": {
+        "f1": 0.5055,
+        "precision": 1,
+        "recall": 0.3408,
+        "fp": 0,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9988,
+        "precision": 0.9992,
+        "recall": 0.9985,
+        "fp": 0.05,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R2",
+      "label": "Fan-in → fan-out",
+      "rules": {
+        "f1": 0.8646,
+        "precision": 1,
+        "recall": 0.7666,
+        "fp": 0,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9988,
+        "precision": 0.9992,
+        "recall": 0.9985,
+        "fp": 0.05,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R3",
+      "label": "Cross-bank hops",
+      "rules": {
+        "f1": 0.8013,
+        "precision": 0.9815,
+        "recall": 0.6794,
+        "fp": 0.8,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9927,
+        "precision": 0.9871,
+        "recall": 0.9985,
+        "fp": 0.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R4",
+      "label": "Structuring",
+      "rules": {
+        "f1": 0.8477,
+        "precision": 0.9466,
+        "recall": 0.7701,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R5",
+      "label": "New account, high velocity",
+      "rules": {
+        "f1": 0.7363,
+        "precision": 0.9316,
+        "recall": 0.6145,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R6",
+      "label": "Circular flow",
+      "rules": {
+        "f1": 0.8616,
+        "precision": 0.9481,
+        "recall": 0.7911,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R7",
+      "label": "Cash-out",
+      "rules": {
+        "f1": 0.825,
+        "precision": 0.9442,
+        "recall": 0.7338,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "R8",
+      "label": "Linked to risky cluster",
+      "rules": {
+        "f1": 0.7058,
+        "precision": 0.9286,
+        "recall": 0.5723,
+        "fp": 2.75,
+        "hubFP": 0
+      },
+      "gnn": {
+        "f1": 0.9775,
+        "precision": 0.9575,
+        "recall": 0.9985,
+        "fp": 2.85,
+        "hubFP": 0
+      }
+    },
+    {
+      "code": "H1",
+      "label": "Legitimate hub profile",
+      "rules": {
+        "f1": 0.8889,
+        "precision": 0.9193,
+        "recall": 0.8618,
+        "fp": 4.85,
+        "hubFP": 1.95
+      },
+      "gnn": {
+        "f1": 0.962,
+        "precision": 0.9286,
+        "recall": 0.9985,
+        "fp": 5,
+        "hubFP": 1.95
+      }
+    }
+  ],
+  "scale": {
+    "runs": [
+      {
+        "seed": 9001,
+        "accounts": 11345,
+        "rings": 160,
+        "txns": 270784,
+        "ms": 2040,
+        "precision": 0.9983136593591906,
+        "recall": 0.9983136593591906,
+        "f1": 0.9983136593591906,
+        "ringsHit": 160
+      },
+      {
+        "seed": 9002,
+        "accounts": 11346,
+        "rings": 160,
+        "txns": 270881,
+        "ms": 1948,
+        "precision": 0.9974768713204374,
+        "recall": 0.9991575400168492,
+        "f1": 0.9983164983164983,
+        "ringsHit": 160
+      },
+      {
+        "seed": 9003,
+        "accounts": 11347,
+        "rings": 160,
+        "txns": 269783,
+        "ms": 1995,
+        "precision": 0.9974747474747475,
+        "recall": 0.9974747474747475,
+        "f1": 0.9974747474747475,
+        "ringsHit": 160
+      }
+    ],
+    "accounts": 11346,
+    "rings": 160,
+    "txns": 270483,
+    "ms": 1994,
+    "precision": {
+      "mean": 0.9978,
+      "sd": 0.0005,
+      "ci95": [
+        0.9966,
+        0.999
+      ],
+      "n": 3
+    },
+    "recall": {
+      "mean": 0.9983,
+      "sd": 0.0008,
+      "ci95": [
+        0.9962,
+        1
+      ],
+      "n": 3
+    },
+    "f1": {
+      "mean": 0.998,
+      "sd": 0.0005,
+      "ci95": [
+        0.9968,
+        0.9992
+      ],
+      "n": 3
+    }
+  },
+  "generated": "node scripts/rigor_stats.js"
+}

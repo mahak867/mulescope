@@ -90,6 +90,16 @@ Alerts above the threshold are grouped into clusters (connected components among
 5. Press **⚡ Inject mule ring**: a brand-new ring is planted and caught in milliseconds.
 6. Toggle **vs truth** to show true positives, false positives and missed mules honestly.
 
+## Proportionate freeze (lien on the traced amount, not the whole account)
+
+Freezing every account that received a slice of fraud money locks out shopkeepers, businesses and payroll recipients who were simply paid. `public/freeze.js` (`window.MuleFreeze`) follows the money and recommends the lightest action that still secures it:
+
+- **Trace:** starts from reported victim credits into a flagged cluster (or, for rings with no reported credit, every credit entering the ring from outside), then walks transfers in time order with a **pro-rata (balance-share) rule**: each debit carries the sender's tainted share of balance at that moment. Hops inside one ring are free; up to 3 hops beyond it are followed. Whatever reaches an ATM or off-ramp, or leaves the horizon, is booked to a named bucket, so value is conserved (checked in `scripts/test_freeze.js`). A harsher `taint-first` rule is available for comparison.
+- **Classify:** mule (flagged ring core), likely complicit, innocent receiver (KYC merchant / payroll / business, or a normal-history account that kept the money), victim / origin, unclear.
+- **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
+
+Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+
 ## Run locally
 
 ```bash
@@ -106,6 +116,8 @@ public/app.js       canvas force graph, panels, live demo controls
 public/engine.js    synthetic data generator, features, scoring, evaluation (browser + Node)
 scripts/evaluate.js multi-seed evaluation, single-bank vs consortium
 scripts/test.js     CI quality gate
+public/freeze.js    proportionate freeze / lien recommendations and appeal pack
+scripts/test_freeze.js  tests for public/freeze.js
 ```
 
 ## Next steps
@@ -124,4 +136,5 @@ All data is synthetic. Bank names are fictional.
 | [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric) | 24k | GraphSAGE scorer trained in `ml/train.py`, run in the browser (`public/model/`) |
 | [yzhao062/pyod](https://github.com/yzhao062/pyod) / [pygod-team/pygod](https://github.com/pygod-team/pygod) | 10k / 1.5k | Isolation Forest baseline in the model benchmark |
 | [neo4j/graph-data-science](https://github.com/neo4j/graph-data-science) | 830 | Target graph store for multi-hop queries at bank scale |
+| Equitable tracing rules (pro-rata and first-in-first-out, as discussed in trust-law tracing cases) | n/a | The balance-share and taint-first rules in `public/freeze.js` (own implementation) |
 | [OpenMined/PSI](https://github.com/OpenMined/PSI) | 154 | Planned private set intersection for privacy-safe cross-bank joins |

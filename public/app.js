@@ -588,7 +588,7 @@
         (focus && S.focus.size <= 40 && h.pts.some((q) => focus.has(q.id)));
       const items = halos.map((h) => {
         const active = isActive(h);
-        const label = active ? `${h.c.name} // ${h.c.typology.toUpperCase()} · ${h.c.size}` : `${h.c.name} · ${h.c.size}`;
+        const label = active ? `${h.c.name} · ${h.c.typology} · ${h.c.size}` : `${h.c.name} · ${h.c.size}`;
         const ax = W / 2 + transform.x + h.cx * k, ay = H / 2 + transform.y + (h.cy - h.rad) * k;
         return { h, active, label, ax, ay, w: ctx.measureText(label).width + 10 };
       }).filter((it) => it.ax > -80 && it.ax < W + 80 && it.ay > -20 && it.ay < H + 20);
@@ -1774,7 +1774,7 @@
   const SHORTR = { G1: 'GNN', R1: 'Velocity pass-through', R2: 'Fan-in/out', R3: 'Cross-bank', R4: 'Structuring', R5: 'New-account velocity', R6: 'Circular flow', R7: 'Cash-out', R8: 'Risky links', H1: 'Legit hub' };
   if (!SC) { more.hidden = true; $('#injectSplit').style.gridTemplateColumns = '1fr'; }
   else {
-    menu.innerHTML = '<div class="mh">Attack &amp; defend scenarios</div>' + SC.LIST.map((p) => `<button role="menuitem" data-key="${p.key}"><b>${p.label}<i style="color:${p.key === 'payroll-spoof' ? COLORS.green : COLORS.red}">${p.key === 'payroll-spoof' ? 'DEFEND' : 'ATTACK'}</i></b><small>${p.short}</small></button>`).join('');
+    menu.innerHTML = '<div class="mh">Attack &amp; defend scenarios</div>' + SC.LIST.map((p) => `<button role="menuitem" data-key="${p.key}"><b>${p.label}<i style="color:${p.key === 'payroll-spoof' ? COLORS.green : COLORS.red}">${p.key === 'payroll-spoof' ? 'Defend' : 'Attack'}</i></b><small>${p.short}</small></button>`).join('');
     const setMenu = (open) => { menu.hidden = !open; more.setAttribute('aria-expanded', open); if (open) menu.querySelector('button').focus(); };
     more.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
     document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });

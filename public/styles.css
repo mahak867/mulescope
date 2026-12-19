@@ -545,3 +545,31 @@ table.audit .act-released { background: rgba(61,220,151,.12); color: #7fe0b6; }
 .proof-i b { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; color: #eef1f6; }
 .proof-i small { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
 @media (max-width: 720px) { .proofs { grid-template-columns: 1fr; } }
+
+/* ---------- final polish: sentence-case sans labels, mono only for figures, calmer colour ---------- */
+:root { --text: #e6e9ef; --accent: #6fb7cf; --green: #5cc99a; }
+.brand h1 { font: 600 14px/1 var(--sans); letter-spacing: 0; text-transform: none; }
+.brand h1 span { margin-left: 8px; font: 400 12px var(--sans); letter-spacing: 0; color: var(--muted); }
+.status { font: 500 11px var(--sans); letter-spacing: 0; text-transform: none; }
+.ticker-track span { letter-spacing: 0; text-transform: none; font-family: var(--sans); }
+.ticker-track span b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ticker-track span::after { content: '\00b7'; }
+.sec > summary, .sec-h, .box > summary, h3, .tabs button, .dock-h, .overlay, .primary, .casebtn, .sarbtn, .tourbtn,
+.kpi span, .compare th, .confusion span, .bigscore span, .stats span, table.alerts th, .split .menu .mh, .split .menu button b,
+.proof span, .cp-head span, .pa-evidence-title, .freeze-head, .external-sub, .tour-top, .tour-t, .retune .rt-h, .insp-fb .fb-row,
+.roi-head, .roi-kpis span, .pa-agent, .toast .tline, .fbbtn, .csvrow a.ghost, .cp-form button, .cp-q, .live-speed button, .tour-ctl button,
+.roi-ctl label, .roi-disc, .hint, .tour-keys, #rtInfo, #csvInfo, .hz-fallback, .pa-steps {
+  font-family: var(--sans); letter-spacing: 0; text-transform: none;
+}
+.sec > summary, .box > summary, .dock-h, .tabs button, h3 { font-size: 11.5px; }
+.kpi span, .stats span, .compare th, table.alerts th, .bigscore span { font-size: 10.5px; }
+.tour-t { font-size: 13px; color: var(--text); }
+.box > summary em { font-style: normal; }
+.kpi b, .stats b, .freeze-stat b, .cashout-kpi b, .roi-kpis b, .bigscore b, .confusion b, .proof-i b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.kpi.good b, .compare .us { color: var(--text); }
+.kpi.good b { border-left: 2px solid var(--green); padding-left: 6px; }
+.roi-kpis b { color: var(--text); }
+.cp-head span, .pa-ref { color: var(--accent); }
+.cp-form button, .casebtn { color: #d6e6ec; }
+.tour-t, .cp-q { color: var(--text); }
+.status { color: #a9d9c2; }

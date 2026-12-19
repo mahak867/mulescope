@@ -289,6 +289,37 @@
       if (lienAmt >= opts.minLien) set(ACTIONS.LIEN, lienAmt, `Lien on the ${inr(lienAmt)} traced here while the profile is reviewed; the rest stays usable.`);
       else set(ACTIONS.MONITOR, 0, 'Too little traced money left to hold; monitor.');
     }
+    legalBasis(e, opts);
+    return e;
+  }
+
+  // ---------- legal basis (Rajasthan High Court, 20 Aug 2026) ----------
+  // The order: where the disputed amount is known, keep the account operational with a lien on that amount only;
+  // a full freeze only for listed cases, with reasons recorded; periodic review; release without avoidable delay.
+  // It sets no fixed review interval, so the 30-day cycle below is MuleScope's default, not the court's.
+  const COURT = {
+    cite: 'Rajasthan High Court, SB Civil Writ Petition 2679/2026, order of 20 Aug 2026',
+    source: 'https://www.moneylife.in/article/no-blanket-freezing-of-bank-accounts-in-cybercrime-cases-rajasthan-hc-sets-rules/81455.html',
+    sop: 'MHA SOP of 2 Jan 2026, clause 10 (grievances)',
+    reviewDays: 30,
+    grounds: {
+      mule: 'Deliberate mule account',
+      repeat: 'Repeated suspicious credits followed by onward transfers',
+      mixed: 'Linked transactions cannot be segregated',
+      lien: 'Disputed amount identified: lien on that amount only, account stays operational',
+    },
+  };
+  function legalBasis(e, opts) {
+    const grounds = [];
+    if (e.action === 'FULL') {
+      if (e.cls === 'mule' || e.ringCore) grounds.push(COURT.grounds.mule);
+      if ((e.inTx || 0) >= 3 && (e.passOn || 0) >= 0.7) grounds.push(COURT.grounds.repeat);
+      if (!grounds.length) grounds.push(COURT.grounds.mixed);
+    } else if (e.action === 'LIEN') grounds.push(COURT.grounds.lien);
+    e.grounds = grounds;
+    e.restraint = e.action === 'FULL' ? 'Debit freeze (reasons recorded)' : e.action === 'LIEN' ? 'Lien on disputed amount' : 'No restraint';
+    const end = Math.max(e.lastT || 0, e.firstT || 0, 0) / 24;
+    e.reviewDay = e.action === 'FULL' || e.action === 'LIEN' ? Math.min(30, Math.floor(end)) + 1 + COURT.reviewDays : null;
     return e;
   }
 
@@ -349,6 +380,14 @@
     if (e.cls === 'victim') docs.splice(0, docs.length, 'Cyber-crime complaint acknowledgement (1930 / cybercrime.gov.in) and FIR, if filed', 'Transaction reference numbers for the reported payments');
     docs.forEach((d, i) => L.push(`  ${i + 1}. ${d}`));
     L.push('');
+    if (e.action === 'FULL' || e.action === 'LIEN') {
+      L.push('5. Legal basis and the account holder\'s rights');
+      L.push(`- Restraint: ${e.restraint}${e.action === 'LIEN' ? ` of ${inr(e.lien)}; ${inr(e.usable)} stays available and the account stays operational` : ''}.`);
+      L.push(`- Recorded ground: ${e.grounds.join('; ')} (${COURT.cite}).`);
+      L.push(`- Review: by day ${e.reviewDay} (${COURT.reviewDays}-day MuleScope cycle; the order requires periodic review and release without avoidable delay once the money is no longer needed).`);
+      L.push(`- Grievance: under ${COURT.sop}, verification by electronic means or video call where practicable, so the holder should not need to travel to another state to be heard.`);
+      L.push('');
+    }
     L.push('Note: decision support only. Generated from synthetic data by MuleScope; any freeze, lien or release is decided by the bank and the investigating agency under applicable law.');
     return L.join('\n');
   }
@@ -368,6 +407,7 @@
   </div>
   <ul class="freeze-reasons">${e.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
   <p class="freeze-why">${esc(e.why)}</p>
+  ${e.grounds && e.grounds.length ? `<p class="freeze-legal"><b>Ground:</b> ${esc(e.grounds.join('; '))}. <b>Review by day ${e.reviewDay}.</b> <a href="${COURT.source}" target="_blank" rel="noopener">Rajasthan HC, 20 Aug 2026</a></p>` : ''}
 </div>`;
   }
   function headlineHTML(result) {
@@ -393,9 +433,10 @@ ${headlineHTML(result)}
 ${rows.map((e) => `<tr class="freeze-row freeze-row-${tone(e.action)}" data-id="${esc(e.id)}"><td>${esc(e.id)}</td><td>${esc(CLASSES[e.cls])}</td><td><span class="freeze-badge freeze-badge-${tone(e.action)}">${esc(e.actionLabel)}</span></td><td>${inr(e.received)}</td><td>${inr(e.held)}</td><td>${inr(e.balance)}</td><td>${inr(e.usable)}</td></tr>`).join('\n')}
 </tbody></table>
 ${opts.limit && total > opts.limit ? `<p class="freeze-note">Showing ${opts.limit} of ${total} accounts.</p>` : ''}
+<p class="freeze-note freeze-legal">Follows the <a href="${COURT.source}" target="_blank" rel="noopener">Rajasthan High Court order of 20 Aug 2026</a>: a lien on the disputed amount wherever it is known, a full freeze only with a recorded ground (deliberate mule, repeated credits passed on, or money that cannot be separated), and a review date on every restraint. ${result.headline.avoidedFreezes} accounts a freeze-everything policy would lock stay operational.</p>
 <p class="freeze-note">Traced ${inr(c.sourced)} from ${result.trace.sources.length} entry credits: ${inr(c.held)} still held, ${inr(c.cashOut + c.offRamp)} cashed out / off-ramped, ${inr(c.beyondHorizon)} beyond the ${result.opts.maxHops}-hop / ${result.opts.horizonHours}h horizon.</p>
 </div>`;
   }
 
-  return { DEFAULTS, ACTIONS, CLASSES, HUB_KINDS, findSources, traceFunds, classify, recommendAction, analyze, appealPack, inspectorHTML, summaryHTML, headlineHTML, toHTML: summaryHTML };
+  return { DEFAULTS, ACTIONS, CLASSES, HUB_KINDS, findSources, traceFunds, classify, recommendAction, legalBasis, COURT, analyze, appealPack, inspectorHTML, summaryHTML, headlineHTML, toHTML: summaryHTML };
 });

@@ -610,6 +610,19 @@
     return cited.every((m) => allowed.has(m.slice(2, -2)));
   }
 
+  // Grounding report: every reason code and account the answer cites must come from the tool facts.
+  // Follows the citation constraint in arXiv 2607.17586 (AML alert narratives grounded in model evidence).
+  function grounding(text, facts, refs) {
+    const factText = (facts || []).map((f) => String(f.text)).join('\n');
+    const uniq = (a) => [...new Set(a)];
+    const codes = uniq(String(text || '').match(/\b(R\d{1,2}|G1)\b/g) || []);
+    const accounts = uniq((String(text || '').match(/\[\[([^\]]+)\]\]/g) || []).map((m) => m.slice(2, -2)));
+    const allowed = new Set(refs || []);
+    const badCodes = codes.filter((c) => !new RegExp('\\b' + c + '\\b').test(factText));
+    const badAccounts = accounts.filter((a) => !allowed.has(a));
+    return { codes, accounts, facts: (facts || []).length, badCodes, badAccounts, ok: !badCodes.length && !badAccounts.length };
+  }
+
   // ---------- ask ----------
   async function ask(question, ctx, options) {
     const adapter = (options && options.adapter) || adapters.deterministic;
@@ -630,7 +643,7 @@
     }
     if (text == null) text = deterministicText(input);
     const evidence = r.facts.filter((f) => f.type !== 'pick' && f.type !== 'help' && f.type !== 'subject').map((f) => f.text).slice(0, 12);
-    return { intent, agent, text, refs, steps, evidence };
+    return { intent, agent, text, refs, steps, evidence, grounding: grounding(text, r.facts, refs) };
   }
 
   // ---------- render ----------
@@ -666,13 +679,24 @@
       + `<div class="pa-head"><span class="pa-agent">${esc(a.agent || '')}</span>${steps ? `<span class="pa-steps">${steps}</span>` : ''}</div>`
       + `<div class="pa-text">${body}</div>`
       + (ev.length ? `<div class="pa-evidence"><div class="pa-evidence-title">Evidence</div><ul class="pa-evidence-list">${ev.map((e) => `<li class="pa-fact">${inline(e, labelOf)}</li>`).join('')}</ul></div>` : '')
+      + groundHTML(a.grounding)
       + '</div>';
+  }
+
+  function groundHTML(g) {
+    if (!g) return '';
+    const what = [g.codes.length ? `codes ${g.codes.map(esc).join(', ')}` : '', g.accounts.length ? `${g.accounts.length} account${g.accounts.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+    const line = g.ok
+      ? `<span class="pa-ok">✓ Grounded</span> every ${what || 'statement'} cited comes from ${g.facts} graph facts`
+      : `<span class="pa-bad">✕ Not grounded</span> ${esc(g.badCodes.concat(g.badAccounts).join(', '))} not in the graph facts`;
+    return `<div class="pa-ground" title="Checked in the browser: reason codes and accounts in the answer must appear in the tool facts (citation constraint, arXiv 2607.17586)">${line}`
+      + `<span class="pa-rate"><button type="button" class="pa-vote" data-vote="up" aria-label="Helpful">👍</button><button type="button" class="pa-vote" data-vote="down" aria-label="Not helpful">👎</button><em class="pa-rated"></em></span></div>`;
   }
 
   const CHIPS = Object.freeze(["Why wasn't this merchant flagged?", 'Trace fastest path to exit bank', "Summarize this ring's risk"]);
 
   return Object.freeze({
-    version: '1.0.0', CHIPS, context, tools, agents, route, resolve, ask, render, adapters,
+    version: '1.1.0', CHIPS, context, tools, agents, route, resolve, ask, render, adapters, grounding,
     format: Object.freeze({ inr, pct, hrs }),
   });
 });

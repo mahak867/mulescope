@@ -613,3 +613,11 @@ table.audit tr.tampered small.h { color: #f08a87; }
 .wi { font-size: 10px; font-family: var(--mono); padding: 1px 5px; border-radius: 2px; white-space: nowrap; }
 .wi.clr { color: var(--amber); border: 1px solid rgba(255,176,32,.4); }
 .wi.hold { color: var(--muted); border: 1px solid var(--line); }
+.freeze-legal { color: var(--muted); font-size: 11px; line-height: 1.45; margin: 6px 0 0; } .freeze-legal b { color: var(--text); font-weight: 600; } .freeze-legal a { color: var(--accent); }
+
+.pa-ground{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;padding-top:6px;border-top:1px solid var(--line,#26303a);font-size:11px;color:var(--muted)}
+.pa-ground .pa-ok{color:#4ade80;font-weight:600}.pa-ground .pa-bad{color:#f87171;font-weight:600}
+.pa-rate{margin-left:auto;display:inline-flex;gap:4px;align-items:center}
+.pa-vote{background:transparent;border:1px solid var(--line,#26303a);border-radius:6px;padding:1px 6px;cursor:pointer;font-size:12px;line-height:1.4}
+.pa-vote:hover:not(:disabled){border-color:var(--muted)}.pa-vote:disabled{cursor:default;opacity:.45}.pa-vote.on{opacity:1;border-color:#4ade80}
+.pa-rated{font-style:normal;color:var(--muted)}

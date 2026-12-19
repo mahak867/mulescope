@@ -6,7 +6,8 @@
   "scripts": {
     "eval": "node scripts/evaluate.js",
     "test": "node scripts/test.js",
-    "start": "npx --yes serve public"
+    "start": "npx --yes serve public",
+    "mcp": "node mcp/server.js"
   },
   "license": "MIT"
 }

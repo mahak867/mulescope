@@ -1265,6 +1265,7 @@
       </table>
       <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
       ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
+      ${queueBox()}
       ${rigorBox()}
       ${extraBoxes()}
     `;
@@ -1327,6 +1328,21 @@
   }
 
   // time to detect each mule, from a 30-day hour-by-hour replay on unseen datasets
+  // ---------- investigator queue: top-k precision / recall and precision at a real-world mule rate ----------
+  function queueBox() {
+    if (!window.MuleQueue || !S.res || !S.data) return '';
+    const Q = window.MuleQueue, q = Q.compute(S.data, S.res.scores, S.th), h = S.ext.queue;
+    const hk = (k) => (h ? h.top.find((t) => t.k === k) : null);
+    const pr = (x) => (x == null ? 'n/a' : pct(x));
+    const rows = q.top.map((t) => { const u = hk(t.k); return `<tr><td>Top ${t.k} alerts</td><td class="num">${pct(t.precision)}${t.ceiling < 1 ? `<em class="pm" title="Only ${q.pos} mules exist in this dataset, so ${pct(t.ceiling)} is the most any model can reach">max ${pct(t.ceiling)}</em>` : ''}</td><td class="num">${pct(t.recall)}</td><td class="us num">${u ? `${(u.precision[0] * 100).toFixed(1)} / ${(u.recall[0] * 100).toFixed(1)}` : 'n/a'}</td></tr>`; }).join('');
+    const atR = h ? `${(h.precisionAtRate[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(h.precisionAtRate)}</em>` : 'n/a';
+    return box('queue', 'Investigator queue', `precision ${pr(q.precisionAtRate)} at a 2.6% mule rate`, `
+      <table class="tbl"><tr><th></th><th>Precision</th><th>Recall</th><th>20 unseen datasets (P / R)</th></tr>${rows}
+        <tr><td>At threshold ${S.th}, as generated (${pct(q.prevalence)} mules)</td><td class="num">${pct(q.precision)}</td><td class="num">${pct(q.pos ? q.tp / q.pos : 0)}</td><td class="us num">${h ? (h.precision[0] * 100).toFixed(1) : 'n/a'}</td></tr>
+        <tr><td>Same alerts if mules were 2.6% of accounts</td><td class="num">${pr(q.precisionAtRate)}</td><td class="num">same</td><td class="us num">${atR}</td></tr>
+      </table>
+      <div class="callout">Investigators work a queue from the top, so this reports the top 25, 50 and 100 alerts the way the <a href="https://arxiv.org/abs/2610.21314" target="_blank" rel="noopener">RBIH NFPC study</a> scores detectors. Our generator plants about ${pct(q.prevalence)} mules; in RBIH's real Indian bank data only 2.6% of labelled accounts are mules. The last row reweights innocent accounts to that rate (each false alarm counts about ${((q.pos / q.neg) * ((1 - Q.REAL_RATE) / Q.REAL_RATE)).toFixed(1)} times), so it is the honest precision to expect in production. Scoring is unchanged.</div>`);
+  }
   function detectBox() {
     const t = S.ext && S.ext.extra && S.ext.extra.timing;
     if (!t || S.data.unlabeled) return '';
@@ -1515,7 +1531,7 @@
 
   // collapsible cards that remember their open/closed state across re-renders
   // Metrics opens short: only detection quality is expanded; every other card shows its one-line summary
-  S.closed = new Set(['legacy', 'fairness', 'scope', 'gnn', 'curve', 'rigor', 'freeze', 'cashout', 'detect', 'redteam', 'hardened', 'external', 'roi']);
+  S.closed = new Set(['legacy', 'fairness', 'scope', 'gnn', 'curve', 'queue', 'rigor', 'freeze', 'cashout', 'detect', 'redteam', 'hardened', 'external', 'roi']);
   function box(key, title, note, body) {
     return `<details class="box" data-box="${key}"${S.closed.has(key) ? '' : ' open'}><summary>${title}${note ? `<em>${note}</em>` : ''}</summary><div class="in">${body}</div></details>`;
   }
@@ -1646,6 +1662,17 @@
       };
       x.ondblclick = (ev) => { ev.preventDefault(); if (nodeById.has(x.dataset.go)) selectAccount(x.dataset.go); };
     });
+    // analyst rating of each answer, kept only in this browser
+    const KEY = 'mulescope.cpRatings';
+    const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { up: 0, down: 0 }; } catch (e) { return { up: 0, down: 0 }; } };
+    out.querySelectorAll('.pa-vote').forEach((b) => (b.onclick = () => {
+      const r = load(); r[b.dataset.vote] = (r[b.dataset.vote] || 0) + 1;
+      try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (e) { /* storage off */ }
+      const box = b.closest('.pa-rate');
+      box.querySelectorAll('.pa-vote').forEach((v) => { v.disabled = true; v.classList.toggle('on', v === b); });
+      box.querySelector('.pa-rated').textContent = `Rated · ${r.up} 👍 ${r.down} 👎 in this browser`;
+      if (S.copilot) S.copilot.html = out.innerHTML;
+    }));
   }
   async function askCopilot(q, id, c) {
     const out = $('#cpOut');
@@ -1862,7 +1889,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor', 'extra'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor', 'extra', 'queue'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');

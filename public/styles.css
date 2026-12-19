@@ -621,3 +621,5 @@ table.audit tr.tampered small.h { color: #f08a87; }
 .pa-vote{background:transparent;border:1px solid var(--line,#26303a);border-radius:6px;padding:1px 6px;cursor:pointer;font-size:12px;line-height:1.4}
 .pa-vote:hover:not(:disabled){border-color:var(--muted)}.pa-vote:disabled{cursor:default;opacity:.45}.pa-vote.on{opacity:1;border-color:#4ade80}
 .pa-rated{font-style:normal;color:var(--muted)}
+.callout a{color:var(--accent,#5eead4);text-decoration:underline}
+.tbl td.num em.pm{white-space:nowrap}

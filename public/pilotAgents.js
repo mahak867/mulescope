@@ -687,7 +687,7 @@
     if (!g) return '';
     const what = [g.codes.length ? `codes ${g.codes.map(esc).join(', ')}` : '', g.accounts.length ? `${g.accounts.length} account${g.accounts.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
     const line = g.ok
-      ? `<span class="pa-ok">✓ Grounded</span> every ${what || 'statement'} cited comes from ${g.facts} graph facts`
+      ? `<span class="pa-ok">✓ Grounded</span> ${what ? `${what} cited, all found in` : 'built only from'} ${g.facts} graph facts`
       : `<span class="pa-bad">✕ Not grounded</span> ${esc(g.badCodes.concat(g.badAccounts).join(', '))} not in the graph facts`;
     return `<div class="pa-ground" title="Checked in the browser: reason codes and accounts in the answer must appear in the tool facts (citation constraint, arXiv 2607.17586)">${line}`
       + `<span class="pa-rate"><button type="button" class="pa-vote" data-vote="up" aria-label="Helpful">👍</button><button type="button" class="pa-vote" data-vote="down" aria-label="Not helpful">👎</button><em class="pa-rated"></em></span></div>`;

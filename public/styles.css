@@ -254,7 +254,10 @@ code { font-family: var(--mono); }
   .app { height: auto; min-height: 100vh; grid-template-rows: auto 28px auto; }
   .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
   .brand h1 span { display: none; }
-  .layout { grid-template-columns: 1fr; }
+  html, body { overflow-x: hidden; max-width: 100%; }
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .rail, .side, .center, .dock, .dock-h { min-width: 0; }
   /* graph first, then controls, then the inspector */
   .center { order: 1; height: 68vh; height: 68svh; min-height: 380px; }
   .rail { order: 2; border-right: 0; border-top: 1px solid var(--line); max-height: none; }
@@ -496,3 +499,12 @@ code { font-family: var(--mono); }
 .hz-note { margin-top: 6px; font: 10.5px/1.4 var(--mono); color: var(--dim); }
 #modelSeg { grid-auto-columns: auto; }
 #modelSeg button { padding-left: 4px; padding-right: 4px; }
+
+/* phones: nothing may push the page wider than the screen; the timeline header scrolls sideways instead */
+@media (max-width: 900px) {
+  .dock-h { overflow-x: auto; overflow-y: hidden; }
+  .dock-live { max-width: 46vw; }
+  .rail .seg button, .side .seg button { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .side table:not(.tbl) { max-width: 100%; }
+  .side svg { max-width: 100%; }
+}

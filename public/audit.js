@@ -110,13 +110,13 @@
     if (t && !shown.some((e) => e.index === t.at)) shown.push(list.find((e) => e.index === t.at));
     const row = (e) => {
       const hit = t && e.index === t.at;
-      const sc = Number.isFinite(e.score) ? ` · ${e.score}${Number.isFinite(e.threshold) ? `/${e.threshold}` : ''}` : '';
-      return `<tr data-index="${e.index}"${hit ? ' class="tampered"' : ''}><td class="num">${esc(e.timestamp.slice(11, 19))}<small class="h" title="${esc(e.hash)}">${esc(short(e.hash))}</small></td><td class="num">${esc(e.accountToken)}</td><td><span class="act act-${esc(e.action.toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(e.action)}</span>${hit ? `<small class="h">#${e.index} ${esc(t.field)} ${esc(t.from)} → ${esc(t.to)}</small>` : ''}</td><td class="num">${esc(e.reasonCodes.join(' ') || '–')}${esc(sc)}</td><td>${esc(e.modelMode)}</td></tr>`;
+      const sc = Number.isFinite(e.score) ? `<small class="h">score ${e.score}${Number.isFinite(e.threshold) ? ` / ${e.threshold}` : ''}</small>` : '';
+      return `<tr data-index="${e.index}"${hit ? ' class="tampered"' : ''}><td class="num">${esc(e.timestamp.slice(11, 19))}<small class="h" title="${esc(e.hash)}">${esc(short(e.hash))}</small></td><td class="num">${esc(e.accountToken)}</td><td><span class="act act-${esc(e.action.toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(e.action)}</span>${hit ? `<small class="h">#${e.index} ${esc(t.field)} ${esc(t.from)} → ${esc(t.to)}</small>` : ''}</td><td class="num">${esc(e.reasonCodes.join(' ') || '–')}${sc}</td><td>${esc(e.modelMode)}</td></tr>`;
     };
     let status;
     if (b) status = b.ok ? `<span class="audit-badge ok">✓ Chain intact · ${b.n} records verified</span><span class="sub">${esc(b.engine)} SHA-256 · ${b.ms} ms · 0 server calls</span>` : `<span class="audit-badge bad">✕ Broken at record #${b.at}</span><span class="sub">stored hash no longer matches the record</span>`;
     else { const v = verify(list); status = `<span class="${v.ok ? 'ok' : 'bad'}">${v.ok ? `Chain intact · ${list.length} records` : `Chain broken at record ${v.at}`}</span>`; }
-    return `<table class="audit"><thead><tr><th>Time · hash</th><th>Token</th><th>Action</th><th>Reasons · score</th><th>Model</th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table>`
+    return `<table class="audit"><thead><tr><th>Time · hash</th><th>Token</th><th>Action</th><th>Reasons</th><th>Model</th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table>`
       + `<div class="audit-foot"><span class="audit-live" aria-live="polite">${status}</span>${list.length > limit ? `<span>showing latest ${limit}</span>` : ''}`
       + `<span class="audit-x"><button class="tag" data-audit="verify">Verify chain</button>${t ? '<button class="tag" data-audit="restore">Restore</button>' : '<button class="tag" data-audit="tamper">Tamper test</button>'}<button class="tag" data-audit="csv">Export CSV</button><button class="tag" data-audit="json">Export JSON</button></span></div>`;
   }

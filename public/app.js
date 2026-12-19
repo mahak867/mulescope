@@ -27,6 +27,7 @@
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     S.rt = null; rtSync();
     rescore();
+    auditFreezeBase();
     buildGraph(true);
     renderAll();
   }
@@ -1281,9 +1282,54 @@
     S.hz = { data: S.data, k, cmp };
     return cmp;
   }
+  // ---------- decision audit log (append-only, hash-chained, tokens only) ----------
+  const MODE_NAME = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' };
+  S.audit = window.MuleAudit ? window.MuleAudit.create() : null;
+  const auditTok = (id) => (window.MulePrivacy ? window.MulePrivacy.token(id) : id);
+  function auditReasons(id) {
+    const s = S.res && S.res.scores.get(id);
+    return s ? s.reasons.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 3).map((r) => r.code) : [];
+  }
+  function audit(action, id, detail, reasons) {
+    if (!S.audit) return;
+    S.audit.add({ token: id ? auditTok(id) : '–', action, reasons: reasons || (id ? auditReasons(id) : []), model: MODE_NAME[S.model] || S.model, detail: detail || '' });
+  }
+  function auditFlagged(ids, why) { ids.filter((m) => S.res.flagged.has(m)).forEach((m) => audit('Flagged', m, why)); }
+  // freeze / lien recommendations as of the last logged decision; diff after anything that can change them
+  function freezeSnap() {
+    const fr = freezeResult(), m = new Map();
+    if (fr) for (const [id, e] of fr.accounts) if (e.action === 'FULL' || e.action === 'LIEN') m.set(id, e);
+    return m;
+  }
+  function auditFreezeBase() { S.auditFz = S.audit ? freezeSnap() : null; }
+  function auditFreezeDiff(cause) {
+    if (!S.audit || !S.auditFz) return;
+    const now = freezeSnap(), prev = S.auditFz, out = [];
+    for (const [id, e] of now) { const p = prev.get(id); if (!p || p.action !== e.action) out.push([e.action === 'FULL' ? 'Full freeze' : 'Lien', id, e.actionLabel]); }
+    for (const [id] of prev) if (!now.has(id)) out.push(['Released', id, 'no traced fraud money at current settings']);
+    const CAP = 25;
+    out.slice(0, CAP).forEach(([a, id, d]) => audit(a, id, `${d} · ${cause}`));
+    if (out.length > CAP) audit('Flagged', null, `${out.length - CAP} more freeze changes · ${cause}`, []);
+    S.auditFz = now;
+  }
+  function downloadAudit(kind) {
+    if (!S.audit) return;
+    const list = S.audit.entries();
+    const body = kind === 'json' ? window.MuleAudit.toJSON(list) : window.MuleAudit.toCSV(list);
+    const url = URL.createObjectURL(new Blob([body], { type: kind === 'json' ? 'application/json' : 'text/csv' }));
+    const a = document.createElement('a'); a.href = url; a.download = `mulescope-audit-log.${kind}`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function auditBox() {
+    if (!S.audit) return '';
+    return box('i-audit', 'Decision audit log', `${S.audit.size()} records · hash-chained`, window.MuleAudit.toHTML(S.audit.entries()));
+  }
+  function wireAudit(root) { $$(root + ' [data-audit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); downloadAudit(b.dataset.audit); })); }
+
   function openAppeal(id) {
     const fr = freezeResult();
     if (!fr || !window.MuleSAR) return;
+    audit('Release request', id, (fr.accounts.get(id) || {}).actionLabel || 'appeal pack');
     try { window.MuleSAR.open({ title: `Release request · ${id}`, markdown: window.MuleFreeze.appealPack(fr, id), reportId: `release-request-${id}` }); }
     catch (err) { console.error(err); toast('The release request could not be built for this account.'); }
   }
@@ -1309,6 +1355,8 @@
     try {
       const report = window.MuleSAR.build({ data: S.data, result: S.res, engine: E, ids, clusterName, scope: S.scope, model: S.model === 'hardened' ? 'gnn' : S.model });
       window.MuleSAR.open(report);
+      if (clusterName) audit('SAR drafted', ids[0], `cluster ${clusterName} · ${ids.length} accounts`); else audit('SAR drafted', ids[0], 'single account');
+      if ($('#tab-inspect')) renderInspector();
     } catch (err) { console.error(err); toast('The SAR draft could not be built for this selection.'); }
   }
   function openCaseFile(c) {
@@ -1451,7 +1499,7 @@
 
   function renderInspector() {
     const el = $('#tab-inspect');
-    if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
+    if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>' + auditBox(); wireAudit('#tab-inspect'); wireBoxes('#tab-inspect'); return; }
     const id = S.selected, a = S.data.byId.get(id), s = S.res.scores.get(id), f = s.f;
     const flagged = isAlert(s);
     const col = flagged ? COLORS.red : s.score >= S.th - 15 ? COLORS.amber : COLORS.green;
@@ -1488,11 +1536,13 @@
       </div>`)}
       ${box('i-trail', 'Money trail', shown.length < tx.length ? `${shown.length} of ${tx.length}` : `${tx.length} transfers`, `<div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>`)}
       ${window.MulePrivacy ? (() => { const pf = window.MulePrivacy.proof(a); return `<div class="proof"><span>Token hash proof</span><code>${pf.line}</code><small>Only the hash and token ${pf.token} leave ${E.BANK_BY_CODE[a.bank].name}. No name, phone, PAN or account number crosses a bank boundary.</small></div>`; })() : ''}
+      ${auditBox()}
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
     $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
     $$('#tab-inspect [data-appeal]').forEach((b) => (b.onclick = () => openAppeal(id)));
     wireCopilot(id, c);
+    wireAudit('#tab-inspect');
     wireBoxes('#tab-inspect');
   }
 
@@ -1578,6 +1628,7 @@
     if (S.live) { liveThreshold(); return; }
     rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
   };
+  $('#th').addEventListener('change', () => auditFreezeDiff(`threshold ${S.th}`));
   $$('#scopeSeg button').forEach((b) => (b.onclick = () => {
     $$('#scopeSeg button').forEach((x) => x.classList.toggle('on', x === b));
     S.scope = b.dataset.scope; rescore(); renderAll(); relayout();
@@ -1597,7 +1648,7 @@
     if (!S.models && b.dataset.model !== 'rules') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
     if (b.dataset.model === 'hardened' && !S.models.hardened) { toast('The hardened model did not load. Rules + GNN is still available.'); return; }
     $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x === b));
-    S.model = b.dataset.model; rescore(); renderAll(); relayout();
+    S.model = b.dataset.model; rescore(); auditFreezeDiff(`model ${MODE_NAME[S.model]}`); renderAll(); relayout();
     if (S.model === 'hardened') toast(`<b>Hardened.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. ${S.scope === 'bank' ? 'Single bank view keeps the single-bank model; hardened weights cover the consortium graph.' : 'GraphSAGE trained on mules that split, slow down and blend in. Try Red team under Dataset.'}`, 6000);
     else toast(S.model === 'gnn'
       ? `<b>Rules + GNN.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Reason codes stay; the model adds G1 where its neighbourhood view sees a mule.`
@@ -1656,7 +1707,9 @@
       S.rt = { orig: base, level };
     }
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
-    rescore(); buildGraph(false); renderAll(); rtSync(); relayout();
+    rescore(); auditFreezeBase();
+    audit('Red team', null, level ? `L${level} ${S.data.redteam.label} applied · recall ${pct(S.res.metrics.recall)}` : 'original data restored', []);
+    buildGraph(false); renderAll(); rtSync(); relayout();
     const hz = hardenedCompare();
     if (!level) toast(`<b>Original data restored.</b> Recall ${pct(S.res.metrics.recall)}, ${S.res.flagged.size} alerts.`);
     else if (hz && hz.by.gnn && hz.by.hardened) toast(`<b>Red team L${level}: ${S.data.redteam.label}.</b><br>Rules + GNN catches <b>${hz.by.gnn.caught}/${hz.by.gnn.mules}</b> mules (recall ${pct(hz.by.gnn.recall)}). Hardened catches <b>${hz.by.hardened.caught}/${hz.by.hardened.mules}</b> (recall ${pct(hz.by.hardened.recall)}). See Metrics · Default vs Hardened.`, 8000);
@@ -1676,6 +1729,9 @@
     const ring = S.data.rings.find((r) => r.id === ringId);
     const caught = ring.members.filter((m) => S.res.flagged.has(m));
     const banks = new Set(ring.members.map((m) => S.data.byId.get(m).bank));
+    audit('Ring injected', ring.members[0], `${type} ring ${ringId} · ${ring.members.length} accounts, ${banks.size} banks · ${caught.length} caught`, []);
+    auditFlagged(ring.members, `in injected ring ${ringId}`);
+    auditFreezeDiff(`ring ${ringId} injected`);
     const now = performance.now();
     ring.members.forEach((m) => S.pulse.set(m, now));
     renderAll();
@@ -1714,6 +1770,9 @@
     renderAll();
     const caught = r.newIds.filter((m) => S.res.flagged.has(m));
     const ms = S.lastMs.toFixed(0);
+    audit('Scenario run', r.focusId, `${r.label} · ${r.expectFlag ? `${caught.length}/${r.newIds.length} flagged` : S.res.flagged.has(r.focusId) ? 'hub flagged' : 'hub correctly not flagged'}`, []);
+    auditFlagged(r.newIds, `scenario ${r.label}`);
+    auditFreezeDiff(`scenario ${r.label}`);
     let html;
     if (r.expectFlag) {
       const cnt = new Map();

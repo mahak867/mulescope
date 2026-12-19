@@ -251,12 +251,30 @@ code { font-family: var(--mono); }
 }
 @media (max-width: 900px) {
   body { overflow: auto; }
-  .app { height: auto; grid-template-rows: 40px 28px auto; }
+  .app { height: auto; min-height: 100vh; grid-template-rows: auto 28px auto; }
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+  .brand h1 span { display: none; }
   .layout { grid-template-columns: 1fr; }
-  .rail { border-right: 0; max-height: none; }
+  /* graph first, then controls, then the inspector */
+  .center { order: 1; height: 68vh; height: 68svh; min-height: 380px; }
+  .rail { order: 2; border-right: 0; border-top: 1px solid var(--line); max-height: none; }
+  .side { order: 3; border-left: 0; border-top: 1px solid var(--line); }
   .stream-list { max-height: 260px; }
-  .center { height: 72vh; }
-  .side { border-left: 0; border-top: 1px solid var(--line); }
+  .side table, .side .tbl { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .dock-h { overflow-x: auto; scrollbar-width: none; }
+  .dock-h::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 560px) {
+  .center { grid-template-rows: minmax(0, 1fr) 104px; }
+  .status #statusText { display: none; }
+  .ticker { font-size: 10px; }
+}
+/* touch screens: comfortable tap targets, no hover-only affordances */
+@media (pointer: coarse) {
+  .seg button, .tourbtn, .casebtn, .split .caret, .dock-ctl button { min-height: 34px; }
+  .srow { padding-top: 9px; padding-bottom: 9px; }
+  canvas { touch-action: none; -webkit-tap-highlight-color: transparent; }
+  button, summary, a { -webkit-tap-highlight-color: transparent; }
 }
 
 /* attack & defend split button */

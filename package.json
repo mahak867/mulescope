@@ -1,0 +1,12 @@
+{
+  "name": "mulescope",
+  "version": "1.0.0",
+  "description": "FIN06 Cross-Bank Mule Network Detection: explainable graph risk scoring on a synthetic multi-bank ledger",
+  "private": true,
+  "scripts": {
+    "eval": "node scripts/evaluate.js",
+    "test": "node scripts/test.js",
+    "start": "npx --yes serve public"
+  },
+  "license": "MIT"
+}

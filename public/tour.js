@@ -1,5 +1,5 @@
 /*
- * MuleScope guided tour: a ~90 second walkthrough that drives the real controls on the page.
+ * MuleScope guided tour: a 60 second walkthrough that drives the real controls on the page.
  *
  *   MuleTour.start()   begin (waits until the first scoring pass has rendered)
  *   MuleTour.stop()    exit and restore the starting state
@@ -22,64 +22,52 @@
   // before(ctx) / after(ctx, dir) only use ctx helpers, so the list stays declarative.
   const STEPS = [
     {
-      id: 'ticker', target: '#ticker', dur: 5,
-      title: 'Live telemetry',
-      text: 'The ticker carries the headline numbers for the graph on screen: alerts, accounts, value moved, rings caught, precision and recall. It updates every time the graph is rescored.',
-    },
-    {
-      id: 'graph', target: '.stage', dur: 6,
+      id: 'graph', target: '.stage', dur: 5,
       title: 'The money graph',
-      text: 'Each dot is an account and each line a transfer, across six banks. Flagged mule rings sit on the outer orbit in red, and teal-ringed dots are legitimate merchant and payroll hubs.',
+      text: 'Each dot is an account and each line a transfer, across six banks. Flagged mule rings sit on the outer orbit in red.',
     },
     {
-      id: 'inspector', target: '#tab-inspect [data-box="i-why"]', also: ['#stream .srow.on'], dur: 6,
-      title: 'Alert stream to Inspector',
-      text: 'Clicking the top alert in the stream opens it in the Inspector. Every score is explained by reason codes such as pass-through velocity, fan-out or cross-bank hops, each with its points.',
-      before: (c) => { c.click('#stream .srow'); },
+      id: 'scope', target: '#tab-metrics [data-box="scope"]', also: ['#scopeSeg', '.stage'], dur: 8,
+      title: 'One bank on its own is blind',
+      text: 'A single bank sees only its own book, so on this dataset it maps just 21.1% of ring members together. Pooled on pseudonymous tokens, the consortium maps 100%.',
+      before: (c) => { c.state.scope = c.onValue('#scopeSeg', 'scope'); c.tab('metrics'); c.click('#scopeSeg [data-scope="bank"]', true); c.reveal('#tab-metrics [data-box="scope"]'); },
+      after: (c) => { c.click(`#scopeSeg [data-scope="${c.state.scope || 'consortium'}"]`, true); },
     },
     {
-      id: 'scope', target: '#scopeSeg', also: ['.stage'], dur: 6,
-      title: 'Single bank vs consortium',
-      text: 'On its own a bank sees only its own book, so cross-bank links vanish and rings fall apart. The tour switches back to Consortium when you move on.',
-      before: (c) => { c.state.scope = c.onValue('#scopeSeg', 'scope'); c.click('#scopeSeg [data-scope="bank"]', true); },
-      after: (c) => { if (c.state.scope) c.click(`#scopeSeg [data-scope="${c.state.scope}"]`, true); },
+      id: 'redteam', target: '#tab-metrics [data-box="hardened"]', also: ['#rtLevel'], dur: 8,
+      title: 'Red team: every tactic at once',
+      text: 'Now the mules fight back: they split payments, slow their hops and blend in with normal spending. Rules and the standard model fall to 0% recall.',
+      before: (c) => { if (!c.state.rtModel) c.state.rtModel = c.onValue('#modelSeg', 'model'); c.tab('metrics'); c.click('#modelSeg [data-model="gnn"]', true); c.select('#rtLevel', '4'); c.reveal('#tab-metrics [data-box="hardened"]'); },
+      after: (c, dir) => { if (dir !== 'next') { c.select('#rtLevel', '0'); c.click(`#modelSeg [data-model="${c.state.rtModel || 'gnn'}"]`, true); } },
     },
     {
-      id: 'privacy', target: '#bankViewBtn', also: ['.stage'], dur: 6,
-      title: 'Privacy proof',
-      text: "View what Bank A sees masks every other bank's accounts and cuts the transfers into them. Banks join the shared graph only on pseudonymous tokens, never names or KYC.",
-      before: (c) => { c.state.bv = c.pressed('#bankViewBtn'); if (!c.state.bv) c.click('#bankViewBtn'); },
-      after: (c) => { if (c.pressed('#bankViewBtn') !== !!c.state.bv) c.click('#bankViewBtn'); },
+      id: 'hardened', target: '#modelSeg', also: ['#tab-metrics [data-box="hardened"]'], dur: 7,
+      title: 'Hardened GraphSAGE holds',
+      text: 'The hardened model, trained on evasive mules from separate datasets, still catches 98.4% of them across 20 unseen datasets.',
+      before: (c) => { if ((c.$('#rtLevel') || {}).value !== '4') c.select('#rtLevel', '4'); c.click('#modelSeg [data-model="hardened"]', true); c.reveal('#tab-metrics [data-box="hardened"]'); },
+      after: (c) => { c.select('#rtLevel', '0'); c.click(`#modelSeg [data-model="${c.state.rtModel || 'gnn'}"]`, true); },
     },
     {
-      id: 'model', target: '#modelSeg', also: ['#tab-metrics [data-box="gnn"]', '#ticker'], dur: 6,
-      title: 'Rules vs Rules + GNN',
-      text: 'Rules alone are fully explainable; adding the in-browser GraphSAGE model lifts recall. The model can only raise a score (reason G1), so every alert keeps its reason codes.',
-      before: (c) => { c.state.model = c.onValue('#modelSeg', 'model'); c.click('#modelSeg [data-model="rules"]', true); c.reveal('#tab-metrics [data-box="gnn"]'); },
-      after: (c) => { if (c.state.model) c.click(`#modelSeg [data-model="${c.state.model}"]`, true); },
+      id: 'freeze', target: '#tab-metrics [data-box="freeze"]', also: ['#tab-metrics .proofs'], dur: 7,
+      title: 'Proportionate freeze',
+      text: 'MuleScope fully freezes only the ring core and puts a lien on the traced amount everywhere else. On this dataset, innocent receivers keep ₹1.00 Cr of their balances usable.',
+      before: (c) => { c.tab('metrics'); c.reveal('#tab-metrics [data-box="freeze"]'); },
     },
     {
-      id: 'inject-menu', target: '#injectSplit', also: ['#injectMenu'], dur: 5,
-      title: 'Attack and defend scenarios',
-      text: 'Inject mule ring plants a new ring into the live graph. The arrow opens presets: smurfing fan-out, a layering chain, and a busy payroll hub that must not be flagged.',
-      before: (c) => { const m = c.$('#injectMenu'); if (m && m.hidden) c.click('#injectMore'); },
-      after: (c) => { const m = c.$('#injectMenu'); if (m && !m.hidden) c.click('#injectMore'); },
-    },
-    {
-      id: 'inject', target: '#toast', also: ['.stage'], dur: 6,
-      title: 'Detected in milliseconds',
-      text: 'A smurfing fan-out was just planted across several banks. The toast shows how many new accounts were caught, how fast, and which reason codes fired.',
+      id: 'inject', target: '#toast', also: ['.stage'], dur: 7,
+      title: 'Inject a mule ring',
+      text: 'A new mule ring was just planted across several banks. The toast shows how many accounts were caught and how many milliseconds it took.',
       before: (c) => {
         if (c.state.injectedAt) return;
-        if (!c.click('#injectMenu button[data-key="smurf-fanout"]')) c.click('#inject');
+        c.click('#inject');
         c.state.injectedAt = Date.now();
         return c.wait(120);
       },
     },
     {
-      id: 'sar', target: '.sar-panel', dur: 6,
-      title: 'FIU / SAR draft',
-      text: 'Generate FIU / SAR draft in the Inspector writes a suspicious activity report from the graph: accounts, money trail and reason codes. It opens here for review, copy or download.',
+      id: 'sar', target: '.sar-panel', dur: 7,
+      title: 'One-click SAR draft',
+      text: 'The Inspector drafts the FIU suspicious activity report from the graph: accounts, money trail and reason codes, ready to review.',
       before: async (c) => {
         const since = c.state.injectedAt ? Date.now() - c.state.injectedAt : 1e9;
         if (since < 1000) await c.wait(1000 - since); // the inject step re-selects the new ring after 900 ms
@@ -90,55 +78,10 @@
       after: (c) => c.closeModals(),
     },
     {
-      id: 'copilot', target: '#copilot', dur: 6,
-      title: 'Ask Copilot',
-      text: 'Suggested questions are answered from this graph only, and every account cited links back to the graph. Nothing leaves the browser.',
-      before: (c) => {
-        c.tab('inspect');
-        if (!c.$('#copilot')) c.click('#stream .srow');
-        if (!c.click('#copilot .cp-chip[data-q="2"]')) c.click('#copilot .cp-chip');
-        return c.wait(60);
-      },
-    },
-    {
-      id: 'freeze', target: '#tab-metrics [data-box="freeze"]', dur: 5,
-      title: 'Proportionate freeze',
-      text: 'Instead of freezing every account that touched fraud money, MuleScope traces it hop by hop. The ring core is frozen; everyone else gets a lien on the traced amount only.',
-    },
-    {
-      id: 'cashout', target: '#tab-metrics [data-box="cashout"]', dur: 5,
-      title: 'Money stopped before cash-out',
-      text: 'Replaying 30 days hour by hour shows how much laundered money was still inside the banks when the first alert fired, against the legacy volume rule.',
-    },
-    {
-      id: 'redteam', target: '#tab-metrics [data-box="redteam"]', dur: 5,
-      title: 'Red team',
-      text: 'Mules that adapt split payments, slow their hops and blend in. This box shows where rules and the standard model break, and how the hardened model holds recall.',
-    },
-    {
-      id: 'hardened', optional: true, target: '[data-box="hardened"], #hardenedBtn, [data-model="hardened"]', targetText: 'Hardened', dur: 4,
-      title: 'Hardened mode',
-      text: 'Hardened mode scores with the model trained on evasive mules, for when rings start adapting to the rules.',
-    },
-    {
-      id: 'external', target: '#tab-metrics [data-box="external"]', dur: 5,
-      title: 'External benchmark',
-      text: "The same pipeline retrained on IBM's public AMLSim graphs, scored with 5-fold cross-validation against the legacy volume rule.",
-    },
-    {
-      id: 'roi', optional: true, target: '[data-box="roi"]', dur: 4,
-      title: 'Impact and compliance',
-      text: 'What the alerts are worth in money protected and analyst time, and how the outputs map to reporting duties.',
-    },
-    {
-      id: 'live', optional: true, target: '#liveBtn', targetText: 'Live', dur: 4,
-      title: 'Live stream',
-      text: 'Live streams new transactions into the graph and scores them as they arrive.',
-    },
-    {
-      id: 'csv', target: '.csvrow', dur: 4,
-      title: 'Load your own CSV',
-      text: 'Score your own transaction file in this browser; nothing is uploaded. The sample file reproduces the built-in numbers exactly.',
+      id: 'audit', target: '#tab-inspect [data-box="i-audit"]', dur: 6,
+      title: 'Decision audit log',
+      text: 'Every flag, freeze, lien, ring and SAR draft is recorded in a hash-chained log. It exports to CSV or JSON for the compliance team.',
+      before: (c) => { c.closeModals(); c.tab('inspect'); c.reveal('#tab-inspect [data-box="i-audit"]'); },
     },
     {
       id: 'done', target: '#tourBtn', dur: 4,
@@ -170,7 +113,7 @@
       if (s.after != null && typeof s.after !== 'function') errors.push(`${at}: after must be a function`);
     });
     const total = totalSeconds(steps);
-    if (total < 80 || total > 100) errors.push(`durations sum to ${total} s (want 80-100)`);
+    if (total < 50 || total > 70) errors.push(`durations sum to ${total} s (want 50-70)`);
     return { ok: !errors.length, errors, total };
   }
 
@@ -245,6 +188,8 @@
     click(sel, onlyIfOff) { const el = q(sel); if (!el) return false; if (onlyIfOff && el.classList.contains('on')) return true; el.click(); return true; },
     pressed(sel) { const el = q(sel); return !!el && el.getAttribute('aria-pressed') === 'true'; },
     onValue(seg, key) { const b = q(`${seg} button.on`); return b ? b.dataset[key] : null; },
+    // set a <select> and fire change, as a user would
+    select(sel, val) { const el = q(sel); if (!el || el.disabled) return false; if (el.value !== val) { el.value = val; el.dispatchEvent(new Event('change', { bubbles: true })); } return true; },
     restore() { restoreApp(T.snap); T.dirty = false; },
   };
 

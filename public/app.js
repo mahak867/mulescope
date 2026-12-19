@@ -27,6 +27,7 @@
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     S.rt = null; rtSync();
     rescore();
+    auditFreezeBase();
     buildGraph(true);
     renderAll();
   }
@@ -587,7 +588,7 @@
         (focus && S.focus.size <= 40 && h.pts.some((q) => focus.has(q.id)));
       const items = halos.map((h) => {
         const active = isActive(h);
-        const label = active ? `${h.c.name} // ${h.c.typology.toUpperCase()} · ${h.c.size}` : `${h.c.name} · ${h.c.size}`;
+        const label = active ? `${h.c.name} · ${h.c.typology} · ${h.c.size}` : `${h.c.name} · ${h.c.size}`;
         const ax = W / 2 + transform.x + h.cx * k, ay = H / 2 + transform.y + (h.cy - h.rad) * k;
         return { h, active, label, ax, ay, w: ctx.measureText(label).width + 10 };
       }).filter((it) => it.ax > -80 && it.ax < W + 80 && it.ay > -20 && it.ay < H + 20);
@@ -1132,19 +1133,46 @@
       <text x="${pl + 6}" y="${pt + 10}" style="fill:#3ddc97">precision</text><text x="${pl + 76}" y="${pt + 10}" style="fill:#4cc2e6">recall</text><text x="${pl + 130}" y="${pt + 10}" style="fill:#ffb020">F1</text></svg>`;
   }
 
+  // ---------- held-out spread: mean ± SD across the 20 unseen datasets (seeds 101-120) ----------
+  const HO_KEY = { rules: 'rules', gnn: 'rules+gnn', hardened: 'hardened' };
+  function heldout(mode) {
+    const h = S.ext && S.ext.heldout;
+    if (!h || S.data.unlabeled || S.csv) return null;
+    const row = h.levels.find((r) => r.level === (S.rt ? S.rt.level : 0));
+    return row ? row[HO_KEY[mode] || 'rules'] || null : null;
+  }
+  const sdTxt = (v) => (v[1] * 100).toFixed(1);
+  const pm = (v) => (v ? `<em class="pm" title="Standard deviation across 20 unseen datasets (seeds 101–120)">±${sdTxt(v)}</em>` : '');
+  function whisker(label, v) {
+    const m = v[0] * 100, s = v[1] * 100, lo = Math.max(0, m - s), hi = Math.min(100, m + s);
+    return `<div class="wb"><span>${label}</span><div class="wb-track"><i class="wb-range" style="left:${lo}%;width:${Math.max(0.6, hi - lo)}%"></i><i class="wb-mean" style="left:${m}%"></i></div><b class="num">${m.toFixed(1)}<em class="pm">±${s.toFixed(1)}</em></b></div>`;
+  }
+  function heldoutStrip(mode) {
+    const v = heldout(mode);
+    if (!v) return '';
+    const lv = S.rt ? S.rt.level : 0;
+    const name = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' }[mode] || mode;
+    return `<div class="heldout"><div class="heldout-h">${name}${lv ? ` · red team L${lv}` : ''} on 20 unseen datasets <span>mean ± SD, seeds 101–120</span></div>${whisker('Precision', v.precision)}${whisker('Recall', v.recall)}${whisker('F1', v.f1)}</div>`;
+  }
+
   function renderMetrics() {
     const m = S.res.metrics, b = S.res.baseline;
     const bank = S.scope === 'bank' ? S.res : S.other, cons = S.scope === 'bank' ? S.other : S.res;
     const fpReduction = b.fp ? 1 - m.fp / b.fp : 0;
     const gm = S.alt ? (S.model !== 'rules' ? m : S.alt.metrics) : null, rm = S.alt ? (S.model !== 'rules' ? S.alt.metrics : m) : null;
+    const ho = S.scope === 'consortium' ? heldout(S.model) : null;
+    const hoR = heldout('rules'), hoG = heldout(S.model === 'rules' ? 'gnn' : S.model);
+    const hs = S.ext && S.ext.heldout && S.ext.heldout.ringMapping;
     $('#tab-metrics').innerHTML = `
+      ${proofStrip()}
       ${box('quality', 'Detection quality', 'vs planted ground truth', `
       <div class="kpis">
-        <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
-        <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
+        <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}${pm(ho && ho.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
+        <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}${pm(ho && ho.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
         <div class="kpi ${m.fp > 5 ? 'bad' : ''}"><span>False pos.</span><b>${m.fp}</b><small>${m.hubFP} on merchants / payroll · FPR ${pct(m.fpr)}</small></div>
-        <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}</small></div>
+        <div class="kpi"><span>Rings</span><b>${m.ringsHit}/${m.rings}</b><small>F1 ${m.f1.toFixed(3)}${ho ? ` <em class="pm" title="Mean ± SD across 20 unseen datasets">(${(ho.f1[0] * 100).toFixed(1)}±${sdTxt(ho.f1)} unseen)</em>` : ''}</small></div>
       </div>
+      ${S.scope === 'consortium' ? heldoutStrip(S.model) : ''}
       <div class="confusion">
         <div><b style="color:var(--red)">${m.tp}</b><span>True positive</span></div>
         <div><b style="color:var(--amber)">${m.fp}</b><span>False positive</span></div>
@@ -1163,10 +1191,12 @@
       ${(S.ringVis = { bank: bank.metrics.ringMapping, cons: cons.metrics.ringMapping }, '')}${box('scope', 'Single bank vs consortium', `${pct(bank.metrics.ringMapping)} → ${pct(cons.metrics.ringMapping)} ring visibility`, `
       <table class="compare">
         <tr><th></th><th>One bank alone</th><th>Consortium</th></tr>
+        <tr class="lead"><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
+        ${hs && !S.csv ? `<tr><td>Same, 20 unseen datasets</td><td class="them num">${(hs.bank[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hs.bank)}</em></td><td class="us num">${(hs.consortium[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hs.consortium)}</em></td></tr>` : ''}
         <tr><td>Recall</td><td class="them">${pct(bank.metrics.recall)}</td><td class="us">${pct(cons.metrics.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(bank.metrics.precision)}</td><td class="us">${pct(cons.metrics.precision)}</td></tr>
-        <tr><td>Ring members mapped together</td><td class="them">${pct(bank.metrics.ringMapping)}</td><td class="us">${pct(cons.metrics.ringMapping)}</td></tr>
       </table>
+      <div class="note">Each bank still flags its own mule accounts on local signals, so recall stays high. What it misses is ${pct(1 - bank.metrics.ringMapping)} of the cross-bank ring structure and the shared cash-out paths.</div>
       <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>`)}
       ${S.alt ? box('gnn', 'Rules vs + graph neural network', `recall ${pct(rm.recall)} → ${pct(gm.recall)}`, `
       <table class="compare">
@@ -1174,6 +1204,7 @@
         <tr><td>Recall</td><td>${pct(rm.recall)}</td><td class="us">${pct(gm.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(rm.precision)}</td><td class="us">${pct(gm.precision)}</td></tr>
         <tr><td>False positives</td><td>${rm.fp}</td><td class="us">${gm.fp}</td></tr>
+        ${hoR && hoG && S.scope === 'consortium' ? `<tr><td>F1, 20 unseen datasets</td><td class="num">${(hoR.f1[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hoR.f1)}</em></td><td class="us num">${(hoG.f1[0] * 100).toFixed(1)}<em class="pm">±${sdTxt(hoG.f1)}</em></td></tr>` : ''}
       </table>
       <div class="callout">A <b>GraphSAGE</b> model trained with PyTorch Geometric on 40 synthetic graphs runs here in your browser. It can raise a score (reason <code>G1</code>) but never removes a reason code, so mule patterns it never saw in training are still caught by the rules.</div>`) : ''}
       ${box('curve', 'Precision / recall by threshold', `threshold ${S.th}`, `<div class="chart">${curveSvg(S.res.curve)}</div>`)}
@@ -1181,8 +1212,29 @@
     `;
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
+    $$('#tab-metrics [data-jump]').forEach((b) => (b.onclick = () => jumpToBox(b.dataset.jump)));
     if (window.MuleROI && S.roi) window.MuleROI.wire($('#tab-metrics'), S.roi, roiMeasured());
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
+  }
+
+  // three credibility checks at the top of Metrics, each a link to its full box
+  function proofStrip() {
+    if (S.data.unlabeled) return '';
+    const items = [];
+    const fr = freezeResult();
+    if (fr && fr.headline) items.push(['freeze', 'Proportionate freeze', inrShort(fr.headline.innocentUsable), 'innocent balances kept usable']);
+    const rt = S.ext && S.ext.redteam;
+    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level} ${lv.label.toLowerCase()}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall, rules to hardened']); }
+    const xt = S.ext && S.ext.external_trained;
+    if (xt) { const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model)); if (ens && leg) items.push(['external', 'IBM AMLSim benchmark', `F1 ${pct(ens.f1)}`, `vs ${pct(leg.f1)} legacy volume rule`]); }
+    if (!items.length) return '';
+    return `<div class="proofs">${items.map(([k, t, v, n]) => `<button class="proof-i" data-jump="${k}"><span>${t}</span><b>${v}</b><small>${n}</small></button>`).join('')}</div>`;
+  }
+  function jumpToBox(key) {
+    const d = $(`#tab-metrics [data-box="${key}"]`);
+    if (!d) return;
+    d.open = true; S.closed.delete(key);
+    d.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 
   // ---------- investigation suite: proportionate freeze, cash-out timing, red team ----------
@@ -1216,7 +1268,7 @@
       const lv = rt.levels[rt.levels.length - 1];
       out += box('redteam', 'Red team: mules that adapt', `all tactics: recall ${pct(lv['rules+gnn'].recall)} → ${pct(lv.hardened.recall)} hardened`, `
         <div class="callout">We attacked our own detector: mules split payments, wait longer between hops, mix in normal spending, and do all of it at once. Rules and the standard model break under slow and combined tactics. A <b>hardened GraphSAGE</b>, trained on evasive mules from separate training datasets, keeps recall at ${pct(lv.hardened.recall)} with precision ${pct(lv.hardened.precision)}. Tested on ${rt.nSeeds} unseen datasets.</div>
-        ${window.MuleRedteam.toHTML(rt)}`);
+        ${window.MuleRedteam.toHTML(rt, S.ext.heldout)}`);
     }
     const hz = hardenedCompare();
     if (hz) {
@@ -1252,9 +1304,54 @@
     S.hz = { data: S.data, k, cmp };
     return cmp;
   }
+  // ---------- decision audit log (append-only, hash-chained, tokens only) ----------
+  const MODE_NAME = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' };
+  S.audit = window.MuleAudit ? window.MuleAudit.create() : null;
+  const auditTok = (id) => (window.MulePrivacy ? window.MulePrivacy.token(id) : id);
+  function auditReasons(id) {
+    const s = S.res && S.res.scores.get(id);
+    return s ? s.reasons.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 3).map((r) => r.code) : [];
+  }
+  function audit(action, id, detail, reasons) {
+    if (!S.audit) return;
+    S.audit.add({ token: id ? auditTok(id) : '–', action, reasons: reasons || (id ? auditReasons(id) : []), model: MODE_NAME[S.model] || S.model, detail: detail || '' });
+  }
+  function auditFlagged(ids, why) { ids.filter((m) => S.res.flagged.has(m)).forEach((m) => audit('Flagged', m, why)); }
+  // freeze / lien recommendations as of the last logged decision; diff after anything that can change them
+  function freezeSnap() {
+    const fr = freezeResult(), m = new Map();
+    if (fr) for (const [id, e] of fr.accounts) if (e.action === 'FULL' || e.action === 'LIEN') m.set(id, e);
+    return m;
+  }
+  function auditFreezeBase() { S.auditFz = S.audit ? freezeSnap() : null; }
+  function auditFreezeDiff(cause) {
+    if (!S.audit || !S.auditFz) return;
+    const now = freezeSnap(), prev = S.auditFz, out = [];
+    for (const [id, e] of now) { const p = prev.get(id); if (!p || p.action !== e.action) out.push([e.action === 'FULL' ? 'Full freeze' : 'Lien', id, e.actionLabel]); }
+    for (const [id] of prev) if (!now.has(id)) out.push(['Released', id, 'no traced fraud money at current settings']);
+    const CAP = 25;
+    out.slice(0, CAP).forEach(([a, id, d]) => audit(a, id, `${d} · ${cause}`));
+    if (out.length > CAP) audit('Flagged', null, `${out.length - CAP} more freeze changes · ${cause}`, []);
+    S.auditFz = now;
+  }
+  function downloadAudit(kind) {
+    if (!S.audit) return;
+    const list = S.audit.entries();
+    const body = kind === 'json' ? window.MuleAudit.toJSON(list) : window.MuleAudit.toCSV(list);
+    const url = URL.createObjectURL(new Blob([body], { type: kind === 'json' ? 'application/json' : 'text/csv' }));
+    const a = document.createElement('a'); a.href = url; a.download = `mulescope-audit-log.${kind}`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function auditBox() {
+    if (!S.audit) return '';
+    return box('i-audit', 'Decision audit log', `${S.audit.size()} records · hash-chained`, window.MuleAudit.toHTML(S.audit.entries()));
+  }
+  function wireAudit(root) { $$(root + ' [data-audit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); downloadAudit(b.dataset.audit); })); }
+
   function openAppeal(id) {
     const fr = freezeResult();
     if (!fr || !window.MuleSAR) return;
+    audit('Release request', id, (fr.accounts.get(id) || {}).actionLabel || 'appeal pack');
     try { window.MuleSAR.open({ title: `Release request · ${id}`, markdown: window.MuleFreeze.appealPack(fr, id), reportId: `release-request-${id}` }); }
     catch (err) { console.error(err); toast('The release request could not be built for this account.'); }
   }
@@ -1280,6 +1377,8 @@
     try {
       const report = window.MuleSAR.build({ data: S.data, result: S.res, engine: E, ids, clusterName, scope: S.scope, model: S.model === 'hardened' ? 'gnn' : S.model });
       window.MuleSAR.open(report);
+      if (clusterName) audit('SAR drafted', ids[0], `cluster ${clusterName} · ${ids.length} accounts`); else audit('SAR drafted', ids[0], 'single account');
+      if ($('#tab-inspect')) renderInspector();
     } catch (err) { console.error(err); toast('The SAR draft could not be built for this selection.'); }
   }
   function openCaseFile(c) {
@@ -1422,7 +1521,7 @@
 
   function renderInspector() {
     const el = $('#tab-inspect');
-    if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
+    if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>' + auditBox(); wireAudit('#tab-inspect'); wireBoxes('#tab-inspect'); return; }
     const id = S.selected, a = S.data.byId.get(id), s = S.res.scores.get(id), f = s.f;
     const flagged = isAlert(s);
     const col = flagged ? COLORS.red : s.score >= S.th - 15 ? COLORS.amber : COLORS.green;
@@ -1459,11 +1558,13 @@
       </div>`)}
       ${box('i-trail', 'Money trail', shown.length < tx.length ? `${shown.length} of ${tx.length}` : `${tx.length} transfers`, `<div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>`)}
       ${window.MulePrivacy ? (() => { const pf = window.MulePrivacy.proof(a); return `<div class="proof"><span>Token hash proof</span><code>${pf.line}</code><small>Only the hash and token ${pf.token} leave ${E.BANK_BY_CODE[a.bank].name}. No name, phone, PAN or account number crosses a bank boundary.</small></div>`; })() : ''}
+      ${auditBox()}
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
     $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
     $$('#tab-inspect [data-appeal]').forEach((b) => (b.onclick = () => openAppeal(id)));
     wireCopilot(id, c);
+    wireAudit('#tab-inspect');
     wireBoxes('#tab-inspect');
   }
 
@@ -1549,6 +1650,7 @@
     if (S.live) { liveThreshold(); return; }
     rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
   };
+  $('#th').addEventListener('change', () => auditFreezeDiff(`threshold ${S.th}`));
   $$('#scopeSeg button').forEach((b) => (b.onclick = () => {
     $$('#scopeSeg button').forEach((x) => x.classList.toggle('on', x === b));
     S.scope = b.dataset.scope; rescore(); renderAll(); relayout();
@@ -1568,7 +1670,7 @@
     if (!S.models && b.dataset.model !== 'rules') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
     if (b.dataset.model === 'hardened' && !S.models.hardened) { toast('The hardened model did not load. Rules + GNN is still available.'); return; }
     $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x === b));
-    S.model = b.dataset.model; rescore(); renderAll(); relayout();
+    S.model = b.dataset.model; rescore(); auditFreezeDiff(`model ${MODE_NAME[S.model]}`); renderAll(); relayout();
     if (S.model === 'hardened') toast(`<b>Hardened.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. ${S.scope === 'bank' ? 'Single bank view keeps the single-bank model; hardened weights cover the consortium graph.' : 'GraphSAGE trained on mules that split, slow down and blend in. Try Red team under Dataset.'}`, 6000);
     else toast(S.model === 'gnn'
       ? `<b>Rules + GNN.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Reason codes stay; the model adds G1 where its neighbourhood view sees a mule.`
@@ -1601,7 +1703,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');
@@ -1627,7 +1729,9 @@
       S.rt = { orig: base, level };
     }
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
-    rescore(); buildGraph(false); renderAll(); rtSync(); relayout();
+    rescore(); auditFreezeBase();
+    audit('Red team', null, level ? `L${level} ${S.data.redteam.label} applied · recall ${pct(S.res.metrics.recall)}` : 'original data restored', []);
+    buildGraph(false); renderAll(); rtSync(); relayout();
     const hz = hardenedCompare();
     if (!level) toast(`<b>Original data restored.</b> Recall ${pct(S.res.metrics.recall)}, ${S.res.flagged.size} alerts.`);
     else if (hz && hz.by.gnn && hz.by.hardened) toast(`<b>Red team L${level}: ${S.data.redteam.label}.</b><br>Rules + GNN catches <b>${hz.by.gnn.caught}/${hz.by.gnn.mules}</b> mules (recall ${pct(hz.by.gnn.recall)}). Hardened catches <b>${hz.by.hardened.caught}/${hz.by.hardened.mules}</b> (recall ${pct(hz.by.hardened.recall)}). See Metrics · Default vs Hardened.`, 8000);
@@ -1647,6 +1751,9 @@
     const ring = S.data.rings.find((r) => r.id === ringId);
     const caught = ring.members.filter((m) => S.res.flagged.has(m));
     const banks = new Set(ring.members.map((m) => S.data.byId.get(m).bank));
+    audit('Ring injected', ring.members[0], `${type} ring ${ringId} · ${ring.members.length} accounts, ${banks.size} banks · ${caught.length} caught`, []);
+    auditFlagged(ring.members, `in injected ring ${ringId}`);
+    auditFreezeDiff(`ring ${ringId} injected`);
     const now = performance.now();
     ring.members.forEach((m) => S.pulse.set(m, now));
     renderAll();
@@ -1667,7 +1774,7 @@
   const SHORTR = { G1: 'GNN', R1: 'Velocity pass-through', R2: 'Fan-in/out', R3: 'Cross-bank', R4: 'Structuring', R5: 'New-account velocity', R6: 'Circular flow', R7: 'Cash-out', R8: 'Risky links', H1: 'Legit hub' };
   if (!SC) { more.hidden = true; $('#injectSplit').style.gridTemplateColumns = '1fr'; }
   else {
-    menu.innerHTML = '<div class="mh">Attack &amp; defend scenarios</div>' + SC.LIST.map((p) => `<button role="menuitem" data-key="${p.key}"><b>${p.label}<i style="color:${p.key === 'payroll-spoof' ? COLORS.green : COLORS.red}">${p.key === 'payroll-spoof' ? 'DEFEND' : 'ATTACK'}</i></b><small>${p.short}</small></button>`).join('');
+    menu.innerHTML = '<div class="mh">Attack &amp; defend scenarios</div>' + SC.LIST.map((p) => `<button role="menuitem" data-key="${p.key}"><b>${p.label}<i style="color:${p.key === 'payroll-spoof' ? COLORS.green : COLORS.red}">${p.key === 'payroll-spoof' ? 'Defend' : 'Attack'}</i></b><small>${p.short}</small></button>`).join('');
     const setMenu = (open) => { menu.hidden = !open; more.setAttribute('aria-expanded', open); if (open) menu.querySelector('button').focus(); };
     more.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
     document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
@@ -1685,6 +1792,9 @@
     renderAll();
     const caught = r.newIds.filter((m) => S.res.flagged.has(m));
     const ms = S.lastMs.toFixed(0);
+    audit('Scenario run', r.focusId, `${r.label} · ${r.expectFlag ? `${caught.length}/${r.newIds.length} flagged` : S.res.flagged.has(r.focusId) ? 'hub flagged' : 'hub correctly not flagged'}`, []);
+    auditFlagged(r.newIds, `scenario ${r.label}`);
+    auditFreezeDiff(`scenario ${r.label}`);
     let html;
     if (r.expectFlag) {
       const cnt = new Map();

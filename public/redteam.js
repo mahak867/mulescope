@@ -281,18 +281,19 @@
     return `<svg class="redteam-chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Recall by evasion level per model">${g}</svg>`;
   }
 
-  function toHTML(res) {
+  function toHTML(res, spread) {
     if (!res || !res.levels) return '<div class="redteam redteam-empty">No red-team results</div>';
+    const sd = (L, m, k) => { const r = spread && spread.levels && spread.levels.find((x) => x.level === L); const v = r && r[m] && r[m][k]; return v ? `<em class="pm">±${(v[1] * 100).toFixed(1)}</em>` : ''; };
     const head = res.models.map((m) => `<th class="redteam-model" colspan="3">${esc(MODEL_LABEL[m] || m)}</th>`).join('');
     const sub = res.models.map(() => '<th>P</th><th>R</th><th>F1</th>').join('');
     const body = res.levels.map((r) => {
-      const cells = res.models.map((m) => `<td>${pc(r[m].precision)}</td><td class="redteam-recall">${pc(r[m].recall)}</td><td>${pc(r[m].f1)}</td>`).join('');
+      const cells = res.models.map((m) => `<td>${pc(r[m].precision)}${sd(r.level, m, 'precision')}</td><td class="redteam-recall">${pc(r[m].recall)}${sd(r.level, m, 'recall')}</td><td>${pc(r[m].f1)}${sd(r.level, m, 'f1')}</td>`).join('');
       return `<tr><th class="redteam-level" title="${esc((LEVELS[r.level] || {}).short || '')}">L${r.level} ${esc(r.label)}</th>${cells}</tr>`;
     }).join('');
     const legend = res.models.map((m, k) => `<span class="redteam-key"><i style="background:${MODEL_COLOR[k % MODEL_COLOR.length]}"></i>${esc(MODEL_LABEL[m] || m)}</span>`).join(' ');
     return `<div class="redteam"><table class="redteam-table"><thead><tr><th></th>${head}</tr><tr><th>Level</th>${sub}</tr></thead><tbody>${body}</tbody></table>`
       + `<div class="redteam-legend">${legend}</div>${chartSVG(res)}`
-      + `<div class="redteam-note">${res.nSeeds} held-out datasets (seeds ${esc(res.seeds)}), threshold ${res.threshold}; evasion is applied to planted rings only.</div></div>`;
+      + `<div class="redteam-note">${res.nSeeds} held-out datasets (seeds ${esc(res.seeds)}), threshold ${res.threshold}; evasion is applied to planted rings only.${spread ? ' ± is the standard deviation across those datasets.' : ''}</div></div>`;
   }
 
   return { evade, measure, pool, toHTML, chartSVG, LEVELS, TACTICS };

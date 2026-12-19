@@ -17,14 +17,14 @@
   const S = {
     seed: 2029, th: 50, scope: 'consortium', view: 'risk', model: 'gnn', models: null,
     data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
-    pulse: new Map(), injectCount: 0, motion: !reduceMotion, magnet: !reduceMotion, hover: null, bankView: null, bv: null,
+    pulse: new Map(), injectCount: 0, motion: !reduceMotion, magnet: !reduceMotion, hover: null, bankView: null, bv: null, copilot: null,
   };
 
   // ---------- data / scoring ----------
   function load(seed) {
     S.seed = seed;
     S.data = E.generate({ seed });
-    S.selected = null; S.focus = null; S.pulse.clear();
+    S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
     rescore();
     buildGraph(true);
     renderAll();
@@ -850,6 +850,50 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
+  // ---------- investigator copilot (deterministic, graph-grounded, in-browser) ----------
+  function copilotRefs(out) {
+    out.querySelectorAll('.pa-ref').forEach((x) => {
+      x.title = window.MulePrivacy ? `${x.dataset.go} · token ${window.MulePrivacy.token(x.dataset.go)}` : x.dataset.go;
+      x.onclick = (ev) => {
+        ev.preventDefault();
+        const go = x.dataset.go;
+        if (!nodeById.has(go)) return;
+        S.pulse.set(go, performance.now());
+        setFocus([go, ...(adj.get(go) || [])], `${go} (from Copilot)`);
+      };
+      x.ondblclick = (ev) => { ev.preventDefault(); if (nodeById.has(x.dataset.go)) selectAccount(x.dataset.go); };
+    });
+  }
+  async function askCopilot(q, id, c) {
+    const out = $('#cpOut');
+    if (!out || !q.trim()) return;
+    out.innerHTML = '<p class="cp-wait">Reading the graph…</p>';
+    const t0 = performance.now();
+    try {
+      const ctx = window.PilotAgents.context({
+        data: S.data, result: S.res, engine: E, selectedId: id, clusterId: c && c.size > 1 ? c.id : undefined,
+        scope: S.scope, threshold: S.th, gnnModel: S.model === 'gnn' && S.models ? S.models[S.scope] : null,
+      });
+      const ans = await window.PilotAgents.ask(q, ctx);
+      if (S.selected !== id) return;
+      const ms = Math.round(performance.now() - t0);
+      const html = `<div class="cp-q">${q.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))}<span>${ms} ms</span></div>` + window.PilotAgents.render(ans, { label: (x) => x });
+      S.copilot = { id, html };
+      out.innerHTML = html;
+      copilotRefs(out);
+      const refs = (ans.refs || []).filter((r) => nodeById.has(r));
+      if (refs.length > 1) { const now = performance.now(); refs.forEach((r) => S.pulse.set(r, now)); setFocus(refs, `Copilot · ${refs.length} accounts cited`); }
+    } catch (e) {
+      out.innerHTML = '<p class="cp-wait">Copilot could not answer that from this graph. Try one of the suggested questions.</p>';
+    }
+  }
+  function wireCopilot(id, c) {
+    if (!window.PilotAgents || !$('#copilot')) return;
+    $$('#copilot .cp-chip').forEach((b) => (b.onclick = () => { const q = window.PilotAgents.CHIPS[+b.dataset.q]; $('#cpInput').value = q; askCopilot(q, id, c); }));
+    $('#cpForm').onsubmit = (ev) => { ev.preventDefault(); askCopilot($('#cpInput').value, id, c); };
+    copilotRefs($('#cpOut'));
+  }
+
   function renderInspector() {
     const el = $('#tab-inspect');
     if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
@@ -869,6 +913,12 @@
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
       ${window.MuleSAR && (flagged || (c && c.size > 1)) ? `<div class="insp-actions">${flagged ? `<button class="sarbtn" data-sar="acct">Generate FIU / SAR draft</button>` : ''}${c && c.size > 1 ? `<button class="sarbtn" data-sar="cluster">SAR draft · ${c.name} (${c.size})</button>` : ''}</div>` : ''}
+      ${window.PilotAgents ? `<div class="copilot" id="copilot">
+        <div class="cp-head"><span>Ask Copilot</span><small>Answers from this graph only · no data leaves your browser</small></div>
+        <div class="cp-chips">${window.PilotAgents.CHIPS.map((q, i) => `<button class="cp-chip" data-q="${i}">${q}</button>`).join('')}</div>
+        <form class="cp-form" id="cpForm"><input id="cpInput" type="text" maxlength="200" autocomplete="off" placeholder="Ask about ${id}, its ring or any account ID" aria-label="Ask Copilot" /><button type="submit">Ask</button></form>
+        <div class="cp-out" id="cpOut" aria-live="polite">${S.copilot && S.copilot.id === id ? S.copilot.html : ''}</div>
+      </div>` : ''}
       ${box('i-ego', 'Counterparty network', `${(adj.get(id) || new Set()).size} direct`, `<div class="ego">${egoSvg(id)}</div><div class="hist">${histSvg(id)}</div>`)}
       ${box('i-why', 'Why this score', `${s.reasons.filter((r) => r.pts > 0).length} signals`, s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>')}
       ${box('i-prof', 'Profile', '', `<div class="stats">
@@ -884,6 +934,7 @@
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
     $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
     $$('#tab-inspect [data-sar]').forEach((b) => (b.onclick = () => (b.dataset.sar === 'cluster' ? openSar(c.members, c.name) : openSar([id], null))));
+    wireCopilot(id, c);
     wireBoxes('#tab-inspect');
   }
 

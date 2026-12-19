@@ -42,6 +42,21 @@ Each dataset has ~615 accounts, ~13,300 transactions and ~64 planted mules. Rule
 
 Honest reading: supervised models score near-perfectly on held-out synthetic graphs, which mostly shows our generator's mules are learnable. The unseen-pattern test matters more: the GNN alone misses half of a laundering style it never saw, while the rules still catch it. That is why MuleScope blends them, and why the GNN can only raise a score, never remove a reason code.
 
+### Money stopped before cash-out (seeds 101–120)
+
+`scripts/eval_cashout.js` replays each 30-day timeline every 6 hours of simulated time and re-runs the scoring engine on only the transactions seen so far, then checks how much laundered value had already left each ring (ATM, wallet off-ramp, transfers out) when it was first flagged.
+
+| | MuleScope (rules, streaming) | Legacy volume rule |
+|---|---|---|
+| Rings flagged during the month | **160 / 160** | 113 / 160 |
+| Median hours from ring start to first alert | **31.9h** | 223.3h |
+| Laundered value not yet cashed out at first alert | **96.7%** | 70.9% |
+| Same, once most of the ring is flagged | 81.6% | – |
+| Cash-out stopped by freezing only flagged accounts (lower bound) | 66.1% | 45.2% |
+| Innocent accounts alerted during the replay, per dataset | **2.8** | 151 |
+
+On the rings both flag, MuleScope alerts a median 126 hours earlier, and ₹2.09 crore less (₹10.5 lakh per dataset) leaves before the first alert. The GraphSAGE blend is not used for streaming: it was trained on complete 30-day graphs and over-alerts on accounts with little history in early windows (551 innocent accounts alerted during the seed 2029 replay, against 3 for the rules). Results are in `public/model/cashout.json`; `public/cashout.js` renders them.
+
 ## Why it matters
 
 - Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).
@@ -105,6 +120,8 @@ public/index.html   UI shell
 public/app.js       canvas force graph, panels, live demo controls
 public/engine.js    synthetic data generator, features, scoring, evaluation (browser + Node)
 scripts/evaluate.js multi-seed evaluation, single-bank vs consortium
+public/cashout.js   streaming replay: time to first alert, value still inside rings (browser + Node)
+scripts/eval_cashout.js  20-seed cash-out timing evaluation -> public/model/cashout.json
 scripts/test.js     CI quality gate
 ```
 

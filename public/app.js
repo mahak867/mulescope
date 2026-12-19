@@ -92,7 +92,7 @@
       .stop();
     if (fresh) { for (let i = 0; i < 220; i++) sim.tick(); }
     sim.alpha(fresh ? 0.25 : 0.5).restart();
-    if (fresh) fitTo(nodes, 0);
+    if (fresh) fitTo(nodes, 0, true);
     pulseKey = '';
   }
 
@@ -144,7 +144,8 @@
   function drawR(n, isF) {
     const base = isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42;
     const k = transform.k;
-    return k > 1 ? base * Math.pow(k, -0.6) : base; // screen size grows only as k^0.4 when zoomed in
+    const r = k > 1 ? base * Math.pow(k, -0.6) : base; // screen size grows only as k^0.4 when zoomed in
+    return OR.on ? r * (n.ps || 1) : r; // orbit: perspective scale, back hemisphere slightly smaller
   }
   const zs = () => (transform.k > 1 ? Math.pow(transform.k, -0.6) : 1); // same damping for halo padding
 
@@ -175,17 +176,104 @@
     pulled.sort((a, b) => a.d - b.d);
     return active ? { wx, wy, near: pulled.slice(0, 6) } : null;
   }
+  // 360° orbit camera: purely visual. Each node gets a stable depth (z) from its detected cluster and risk;
+  // the view rotates by yaw then pitch around the graph's centroid with a weak perspective that fades in from
+  // zero, so yaw = pitch = 0 renders exactly the flat layout. Simulation positions are never changed.
+  const OR = { yaw: 0, pitch: 0, vy: 0, vp: 0, drag: null, auto: false, mode: 'orbit', anim: null, on: false, order: [], backA: 1, zRes: null, zNodes: null, last: 0, suppress: false };
+  const OR_D = 1400, OR_PMAX = (80 * Math.PI) / 180, OR_K = 0.006, OR_AUTO = 0.00012; // rad per px, rad per ms
+  const wrapPi = (a) => { a %= 2 * Math.PI; if (a > Math.PI) a -= 2 * Math.PI; else if (a <= -Math.PI) a += 2 * Math.PI; return a; };
+  const clampP = (p) => Math.max(-OR_PMAX, Math.min(OR_PMAX, p));
+  function hash01(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+  function orbitDepths() {
+    if (OR.zRes === S.res && OR.zNodes === nodes) return;
+    OR.zRes = S.res; OR.zNodes = nodes;
+    const level = new Map(), LV = [0, 2, -2, 1, -1]; // neighbouring clusters land on different depth layers
+    let i = 0;
+    for (const c of S.res.clusters) { if (c.size < 2) continue; const z = LV[i % LV.length] * 160; i++; for (const id of c.members) level.set(id, z); }
+    for (const n of nodes) {
+      const h = hash01(n.id) * 2 - 1;
+      const lz = level.get(n.id);
+      if (lz !== undefined) n.oz = lz + h * 12;
+      else if (S.res.flagged.has(n.id)) n.oz = h * 120;
+      else { const sc = S.res.scores.get(n.id); n.oz = h * 90 * (0.4 + 0.6 * (1 - (sc ? sc.score : 0) / 100)); }
+    }
+  }
+  function orbitStep(now) {
+    const dt = OR.last ? Math.min(64, now - OR.last) : 16;
+    OR.last = now;
+    if (OR.anim) {
+      const t = Math.min(1, (now - OR.anim.t0) / OR.anim.ms), e = d3.easeCubicInOut(t);
+      OR.yaw = OR.anim.y0 * (1 - e); OR.pitch = OR.anim.p0 * (1 - e);
+      if (t >= 1) { OR.yaw = 0; OR.pitch = 0; OR.anim = null; }
+      return;
+    }
+    if (OR.drag) return;
+    if (OR.vy || OR.vp) {
+      if (!S.motion || reduceMotion) OR.vy = OR.vp = 0;
+      else {
+        OR.yaw = wrapPi(OR.yaw + OR.vy * dt); OR.pitch = clampP(OR.pitch + OR.vp * dt);
+        const damp = Math.pow(0.9, dt / 16); OR.vy *= damp; OR.vp *= damp;
+        if (Math.abs(OR.vy) + Math.abs(OR.vp) < 2e-6) OR.vy = OR.vp = 0;
+      }
+    }
+    if (OR.auto && S.motion) OR.yaw = wrapPi(OR.yaw + OR_AUTO * dt);
+  }
+  // projected positions go to n.qx/n.qy, depth to n.pz, size factor to n.ps, alpha factor to n.pa
+  function project() {
+    const yaw = wrapPi(OR.yaw), pitch = OR.pitch;
+    if (!yaw && !pitch) { OR.on = false; return false; }
+    orbitDepths();
+    const w = Math.min(1, Math.max(Math.abs(yaw), Math.abs(pitch)) / 0.3);
+    let cx = 0, cy = 0, m = 0;
+    for (const n of nodes) { if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue; cx += n.x; cy += n.y; m++; }
+    if (m) { cx /= m; cy /= m; }
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    for (const n of nodes) {
+      const dx = n.x - cx, dy = n.y - cy, z = n.oz || 0;
+      const x1 = dx * cyw + z * syw, z1 = -dx * syw + z * cyw;
+      const y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
+      const f = Math.max(0.55, Math.min(1.6, 1 + (w * z2) / OR_D));
+      n.qx = cx + x1 * f; n.qy = cy + y2 * f; n.pz = z2;
+      const back = w * Math.min(1, Math.max(0, -z2 / 360));
+      n.ps = f * (1 - 0.15 * back); n.pa = 1 - 0.45 * back;
+    }
+    OR.order = nodes.slice().sort((a, b) => a.pz - b.pz); // back to front
+    OR.backA = 1 - 0.5 * w;
+    OR.on = true;
+    return true;
+  }
+  // batched edge strokes: in orbit, the back hemisphere is stroked first and dimmer
+  function edgePasses(fn) {
+    if (!OR.on) { fn(null); return; }
+    const ga = ctx.globalAlpha;
+    ctx.globalAlpha = ga * OR.backA; fn((l) => l.source.pz + l.target.pz < 0);
+    ctx.globalAlpha = ga; fn((l) => !(l.source.pz + l.target.pz < 0));
+  }
   function findRendered(x, y, rad) {
     let best = null, bd = rad * rad;
-    for (const n of nodes) { if (masked(n)) continue; const dx = n.x + (n.mx || 0) - x, dy = n.y + (n.my || 0) - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
+    const proj = OR.on;
+    for (const n of nodes) {
+      if (masked(n)) continue;
+      const px = proj && n.px != null ? n.px : n.x + (n.mx || 0), py = proj && n.py != null ? n.py : n.y + (n.my || 0);
+      const dx = px - x, dy = py - y, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = n; }
+    }
     return best;
   }
   function draw() {
     const now = performance.now();
-    const mag = magnetStep();
-    for (const n of nodes) if (n.mx) { n.x += n.mx; n.y += n.my; }
-    try { drawFrame(now, mag); } finally { for (const n of nodes) if (n.mx) { n.x -= n.mx; n.y -= n.my; } }
-    requestAnimationFrame(draw);
+    let swapped = false;
+    try {
+      orbitStep(now);
+      if (project()) { for (const n of nodes) { n.rx = n.x; n.ry = n.y; n.x = n.qx; n.y = n.qy; } swapped = true; }
+      const mag = magnetStep();
+      for (const n of nodes) if (n.mx) { n.x += n.mx; n.y += n.my; }
+      for (const n of nodes) { n.px = n.x; n.py = n.y; }
+      try { drawFrame(now, mag); } finally { for (const n of nodes) if (n.mx) { n.x -= n.mx; n.y -= n.my; } }
+    } finally {
+      if (swapped) for (const n of nodes) { n.x = n.rx; n.y = n.ry; }
+      requestAnimationFrame(draw);
+    }
   }
   function drawFrame(now, mag) {
     if (S.motion) dash = (dash + 0.6) % 1000;
@@ -199,16 +287,19 @@
     const bankScope = S.scope === 'bank';
 
     // hairline background edges
-    ctx.beginPath();
-    for (const l of links) {
-      if (cutLink(l)) continue;
-      if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
-      if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
-      ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
-    }
-    ctx.strokeStyle = focus ? 'rgba(110,130,160,0.02)' : 'rgba(110,130,160,0.05)';
-    ctx.lineWidth = 0.5 / k;
-    ctx.stroke();
+    edgePasses((side) => {
+      ctx.beginPath();
+      for (const l of links) {
+        if (side && !side(l)) continue;
+        if (cutLink(l)) continue;
+        if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
+        if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
+        ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
+      }
+      ctx.strokeStyle = focus ? 'rgba(110,130,160,0.02)' : 'rgba(110,130,160,0.05)';
+      ctx.lineWidth = 0.5 / k;
+      ctx.stroke();
+    });
 
     // cross-bank edges a single bank cannot see: ghost dashes
     if (bankScope || S.bv) {
@@ -223,15 +314,18 @@
     }
 
     // risky edges (between two alerts)
-    ctx.beginPath();
-    for (const l of links) {
-      if (cutLink(l)) continue;
-      if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
-      if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
-      ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
-    }
-    ctx.strokeStyle = focus ? 'rgba(255,77,94,0.12)' : 'rgba(255,77,94,0.32)';
-    ctx.lineWidth = 0.8 / k; ctx.stroke();
+    edgePasses((side) => {
+      ctx.beginPath();
+      for (const l of links) {
+        if (side && !side(l)) continue;
+        if (cutLink(l)) continue;
+        if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
+        if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
+        ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
+      }
+      ctx.strokeStyle = focus ? 'rgba(255,77,94,0.12)' : 'rgba(255,77,94,0.32)';
+      ctx.lineWidth = 0.8 / k; ctx.stroke();
+    });
 
     // focused edges: moving dashes in the direction of money
     if (focus) {
@@ -316,9 +410,9 @@
     }
 
     // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts
-    for (const n of nodes) {
+    for (const n of (OR.on ? OR.order : nodes)) {
       if (masked(n)) {
-        ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
+        ctx.globalAlpha = OR.on ? 0.16 * (n.pa || 1) : 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
         ctx.strokeStyle = '#5b6578'; ctx.lineWidth = 0.5 / k; ctx.stroke(); continue;
       }
       const s = S.res.scores.get(n.id);
@@ -326,6 +420,7 @@
       const dim = focus && !focus.has(n.id);
       const r = drawR(n, isF);
       ctx.globalAlpha = dim ? 0.1 : isF ? 1 : 0.75;
+      if (OR.on) ctx.globalAlpha *= n.pa || 1;
       if (isF && !dim) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.2 * zs(), 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,60,90,0.08)'; ctx.fill();
@@ -468,10 +563,10 @@
         for (const [fx, dy] of offs) {
           const cx = it.ax + fx * (it.w + 6);
           const b = { x0: cx - it.w / 2, x1: cx + it.w / 2, y0: it.ay - 16 + dy, y1: it.ay - 2 + dy };
-          if (b.y0 < 2 || b.y1 > H - 2) continue;
+          if (b.y0 < 40 || b.y1 > H - 2) continue; // keep clear of the HUD chips
           if (!overlaps(b)) { pick = b; break; }
         }
-        if (!pick) { if (!it.active) continue; pick = { x0: it.ax - it.w / 2, x1: it.ax + it.w / 2, y0: it.ay - 16, y1: it.ay - 2 }; }
+        if (!pick) { if (!it.active) continue; const y0 = Math.max(40, it.ay - 16); pick = { x0: it.ax - it.w / 2, x1: it.ax + it.w / 2, y0, y1: y0 + 14 }; }
         boxes.push(pick);
         const col = it.h.col;
         const mx = (pick.x0 + pick.x1) / 2, my = pick.y1;
@@ -514,7 +609,48 @@
     tip.style.top = Math.min(py, H - tip.offsetHeight - 8) + 'px';
   });
   canvas.addEventListener('mouseleave', () => { tip.hidden = true; S.hover = null; MAG.on = false; });
-  canvas.addEventListener('mousedown', () => { MAG.on = false; });
+  canvas.addEventListener('mousedown', (ev) => {
+    MAG.on = false;
+    stopAuto(); // any drag or click pauses auto-orbit
+    if (ev.button !== 0 || ev.shiftKey || OR.mode === 'pan') return; // d3.zoom pans (see zoom filter)
+    ev.preventDefault();
+    OR.anim = null; OR.vy = OR.vp = 0;
+    OR.drag = { x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY, lt: performance.now(), moved: false };
+    canvas.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mousemove', (ev) => {
+    const g = OR.drag;
+    if (!g) return;
+    if (!g.moved && Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 3) g.moved = true;
+    if (!g.moved) return;
+    const t = performance.now(), dt = Math.max(1, t - g.lt);
+    const dyaw = (ev.clientX - g.lx) * OR_K, dpitch = -(ev.clientY - g.ly) * OR_K;
+    OR.yaw = wrapPi(OR.yaw + dyaw); OR.pitch = clampP(OR.pitch + dpitch);
+    OR.vy = 0.6 * (dyaw / dt) + 0.4 * OR.vy; OR.vp = 0.6 * (dpitch / dt) + 0.4 * OR.vp;
+    g.lx = ev.clientX; g.ly = ev.clientY; g.lt = t;
+  });
+  window.addEventListener('mouseup', () => {
+    const g = OR.drag;
+    if (!g) return;
+    OR.drag = null;
+    canvas.style.cursor = '';
+    if (g.moved) { OR.suppress = true; setTimeout(() => { OR.suppress = false; }, 0); } // a drag never selects
+    if (!g.moved || performance.now() - g.lt > 80 || reduceMotion || !S.motion) OR.vy = OR.vp = 0; // inertia only on a flick
+  });
+  canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  function stopAuto() { if (OR.auto) { OR.auto = false; renderTools(); } }
+  // animate yaw/pitch back to the flat view (snaps under reduced motion)
+  function resetAngles(ms) {
+    OR.vy = OR.vp = 0; OR.anim = null;
+    const y0 = wrapPi(OR.yaw), p0 = OR.pitch;
+    if (!y0 && !p0) { OR.yaw = 0; return; }
+    if (!ms || reduceMotion) { OR.yaw = 0; OR.pitch = 0; return; }
+    OR.anim = { y0, p0, t0: performance.now(), ms };
+  }
+  function resetView() {
+    stopAuto();
+    fitTo(S.focus ? [...S.focus].map((id) => nodeById.get(id)).filter(Boolean) : nodes, 600, true);
+  }
 
   // ---------- timeline dock: hourly value, value through alerts, cluster first-seen markers ----------
   const tl = $('#timeline'), tctx = tl.getContext('2d');
@@ -600,15 +736,24 @@
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
-    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Pulses: on · <b>${n}</b>` : 'Pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
+    const orbit = OR.mode === 'orbit';
+    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Pulses: on · <b>${n}</b>` : 'Pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet</button><button class="tag on" id="modeBtn" title="${orbit ? 'Left-drag rotates the graph in 3D (right-drag or Shift+drag pans). Click for Pan.' : 'Left-drag pans. Click for Orbit.'}">${orbit ? 'Orbit' : 'Pan'}</button><button class="tag ${OR.auto ? 'on' : ''}" id="autoBtn" title="Slow auto-orbit; stops on any drag, click or inspect${S.motion ? '' : ' (animation is paused)'}">Auto</button><button class="tag" id="fitBtn" title="Reset rotation and fit graph to view (or double-click empty canvas)">Fit</button>`;
     $('#magnetBtn').onclick = () => { S.magnet = !S.magnet; renderTools(); };
-    $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); renderTools(); };
-    $('#fitBtn').onclick = () => fitTo(S.focus ? [...S.focus].map((id) => nodeById.get(id)).filter(Boolean) : nodes);
+    $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); if (!S.motion) OR.vy = OR.vp = 0; renderTools(); };
+    $('#modeBtn').onclick = () => { OR.mode = orbit ? 'pan' : 'orbit'; renderTools(); };
+    $('#autoBtn').onclick = () => { OR.auto = !OR.auto; if (OR.auto) { OR.anim = null; OR.vy = OR.vp = 0; } renderTools(); };
+    $('#fitBtn').onclick = resetView;
+    const hint = $('#hint');
+    if (hint) hint.textContent = orbit ? 'Drag to orbit · right-drag or Shift+drag to pan · scroll to zoom · double-click to reset · click an account' : 'Drag to pan · scroll to zoom · double-click to reset · click an account';
   }
 
-  function fitTo(list, ms = 600) {
+  // resetAngle: also animate the orbit back to the flat view and fit the flat layout;
+  // otherwise, while orbiting, fit what is on screen (the projected positions)
+  function fitTo(list, ms = 600, resetAngle = false) {
     if (!list.length) return;
-    const xs = list.map((n) => n.x), ys = list.map((n) => n.y);
+    if (resetAngle) resetAngles(ms);
+    const proj = !resetAngle && OR.on;
+    const xs = list.map((n) => (proj && n.qx != null ? n.qx : n.x)), ys = list.map((n) => (proj && n.qy != null ? n.qy : n.y));
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const k = Math.min(4, 0.85 * Math.min(W / Math.max(40, x1 - x0), H / Math.max(40, y1 - y0)));
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -616,15 +761,30 @@
     d3.select(canvas).transition().duration(ms).call(zoom.transform, t);
   }
 
-  const zoom = d3.zoom().scaleExtent([0.2, 12]).on('zoom', (ev) => { transform = ev.transform; const z = document.getElementById('zoomPct'); if (z) z.textContent = Math.round(transform.k * 100) + '%'; });
+  // drag pans only with the right button, Shift, or in Pan mode; plain left-drag orbits (wheel always zooms)
+  const zoom = d3.zoom().scaleExtent([0.2, 12]).filter((ev) => {
+    if (ev.type === 'wheel') return true;
+    if (ev.type === 'mousedown') return ev.button === 2 || (ev.button === 0 && (ev.shiftKey || OR.mode === 'pan'));
+    return !ev.ctrlKey && !ev.button;
+  }).on('zoom', (ev) => { transform = ev.transform; const z = document.getElementById('zoomPct'); if (z) z.textContent = Math.round(transform.k * 100) + '%'; });
   d3.select(canvas).call(zoom).on('dblclick.zoom', null);
   canvas.addEventListener('click', (ev) => {
+    if (OR.suppress) { OR.suppress = false; return; }
     const r = canvas.getBoundingClientRect();
     const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
     const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
     const n = findRendered(x, y, 14 / transform.k);
     if (n) selectAccount(n.id, true);
     else if (S.focus) clearFocus();
+  });
+
+  canvas.addEventListener('dblclick', (ev) => {
+    const r = canvas.getBoundingClientRect();
+    const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
+    const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
+    if (findRendered(x, y, 14 / transform.k)) return;
+    ev.preventDefault();
+    resetView();
   });
 
   function setFocus(ids, label, fit = true) {
@@ -643,6 +803,7 @@
   $('#clearFocus').onclick = clearFocus;
 
   function selectAccount(id, fromGraph) {
+    stopAuto();
     S.selected = id;
     const ids = [id, ...(adj.get(id) || [])];
     setFocus(ids, `${id} and ${ids.length - 1} direct counterparties`, !fromGraph || ids.length > 1);

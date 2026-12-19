@@ -504,7 +504,7 @@
       for (const m of ring.members) for (const nb of adj.get(m) || []) if (S.res.flagged.has(nb)) ids.add(nb);
       S.selected = caught[0] || ring.members[0];
       setFocus([...ids], `Injected ${type} ring ${ringId}: ${caught.length}/${ring.members.length} caught`);
-      renderInspector();
+      renderInspector(); showTab('inspect');
     }, 900);
   };
 

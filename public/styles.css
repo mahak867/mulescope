@@ -100,7 +100,19 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin: 2px 0 0;
 .srow .sc { font: 600 11px var(--mono); text-align: right; }
 
 /* center */
-.center { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.center { display: grid; grid-template-rows: minmax(0, 1fr) 124px; min-height: 0; min-width: 0; }
+.dock { border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template-rows: 28px minmax(0, 1fr); min-height: 0; }
+.dock-h { display: flex; align-items: center; gap: 14px; padding: 0 10px; font: 500 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.dock-legend { display: flex; align-items: center; gap: 6px; color: var(--dim); text-transform: none; letter-spacing: 0.02em; }
+.dock-legend .sw { display: inline-block; width: 8px; height: 8px; margin-left: 6px; }
+.sw.all { background: #2e4a5c; } .sw.risk { background: var(--red); } .sw.flag { background: transparent; border-left: 2px solid var(--amber); height: 10px; width: 2px; }
+.dock-ctl { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.dock-ctl b { color: var(--accent); font-weight: 500; min-width: 96px; text-align: right; }
+#timeline { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.ego svg { width: 100%; height: 150px; display: block; }
+.ego text { font: 9px var(--mono); fill: var(--muted); }
+.hist svg { width: 100%; height: 56px; display: block; }
+.hist text { font: 9px var(--mono); fill: var(--dim); }
 .stage { position: relative; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #0b1018 0%, var(--bg) 72%); }
 .stage::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(76, 194, 230, 0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(76, 194, 230, 0.025) 1px, transparent 1px); background-size: 48px 48px; }
 #graph { width: 100%; height: 100%; display: block; cursor: grab; position: relative; }
@@ -242,6 +254,6 @@ code { font-family: var(--mono); }
   .layout { grid-template-columns: 1fr; }
   .rail { border-right: 0; max-height: none; }
   .stream-list { max-height: 260px; }
-  .center { height: 62vh; }
+  .center { height: 72vh; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
 }

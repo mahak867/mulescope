@@ -63,8 +63,8 @@
       if (a.system || b.system) continue;
       const k = x.src < x.dst ? x.src + '|' + x.dst : x.dst + '|' + x.src;
       let p = pair.get(k);
-      if (!p) { p = { source: x.src, target: x.dst, amt: 0, n: 0, dirs: new Set(), cross: a.bank !== b.bank }; pair.set(k, p); }
-      p.amt += x.amt; p.n++; p.dirs.add(x.src);
+      if (!p) { p = { source: x.src, target: x.dst, amt: 0, n: 0, dirs: new Set(), cross: a.bank !== b.bank, times: [] }; pair.set(k, p); }
+      p.amt += x.amt; p.n++; p.dirs.add(x.src); p.times.push(x.t);
     }
     nodes = S.data.accounts.filter((a) => !a.system).map((a) => {
       const old = prev.get(a.id);
@@ -76,6 +76,7 @@
     });
     nodeById = new Map(nodes.map((n) => [n.id, n]));
     links = [...pair.values()];
+    for (const l of links) l.times.sort((p, q) => p - q);
     adj = new Map(nodes.map((n) => [n.id, new Set()]));
     for (const l of links) { adj.get(l.source).add(l.target); adj.get(l.target).add(l.source); }
 
@@ -225,6 +226,24 @@
       drawSet(false); drawSet(true);
     }
 
+    // timeline window: links with a transfer in the last 12 hours before the cursor light up
+    if (S.tc != null) {
+      const lo = S.tc - 12, hi = S.tc;
+      const active = (l) => { const ts = l.times; let a = 0, b = ts.length; while (a < b) { const m = (a + b) >> 1; if (ts[m] < lo) a = m + 1; else b = m; } return a < ts.length && ts[a] <= hi; };
+      ctx.beginPath();
+      const hot = [];
+      for (const l of links) {
+        if (bankScope && l.cross) continue;
+        if (!active(l)) continue;
+        if (flagged.has(l.source.id) && flagged.has(l.target.id)) hot.push(l);
+        else { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+      }
+      ctx.strokeStyle = 'rgba(76,194,230,0.55)'; ctx.lineWidth = 0.9 / k; ctx.stroke();
+      ctx.beginPath();
+      for (const l of hot) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+      ctx.strokeStyle = 'rgba(255,90,105,1)'; ctx.lineWidth = 1.8 / k; ctx.stroke();
+    }
+
     // nodes: recessed micro-nodes for normal accounts, crisp halos on alerts
     for (const n of nodes) {
       const s = S.res.scores.get(n.id);
@@ -329,6 +348,88 @@
     tip.style.top = Math.min(py, H - tip.offsetHeight - 8) + 'px';
   });
   canvas.addEventListener('mouseleave', () => { tip.hidden = true; S.hover = null; });
+
+  // ---------- timeline dock: hourly value, value through alerts, cluster first-seen markers ----------
+  const tl = $('#timeline'), tctx = tl.getContext('2d');
+  let TW = 0, TH = 0, tlBins = null, tlMarks = [], tlPlay = null;
+  const BIN = 6; // hours per bar
+  function tlCompute() {
+    const nb = Math.ceil(E.HOURS / BIN);
+    const all = new Float64Array(nb), risk = new Float64Array(nb);
+    const fl = S.res.flagged;
+    for (const x of S.data.txns) {
+      const i = Math.min(nb - 1, Math.floor(x.t / BIN));
+      all[i] += x.amt;
+      if (fl.has(x.src) || fl.has(x.dst)) risk[i] += x.amt;
+    }
+    tlBins = { all, risk, nb };
+    tlMarks = [];
+    for (const c of S.res.clusters) {
+      if (c.size < 2) continue;
+      const mem = new Set(c.members);
+      let t0 = Infinity;
+      for (const x of S.data.txns) if (mem.has(x.src) && mem.has(x.dst) && x.t < t0) t0 = x.t;
+      if (t0 < Infinity) tlMarks.push({ t: t0, c });
+    }
+  }
+  function tlResize() {
+    const r = tl.getBoundingClientRect();
+    TW = r.width; TH = r.height;
+    tl.width = TW * DPR; tl.height = TH * DPR;
+    tlDraw();
+  }
+  function tlDraw() {
+    if (!tlBins || !TW) return;
+    tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    tctx.clearRect(0, 0, TW, TH);
+    const pl = 8, pr = 8, pt = 8, pb = 14;
+    const w = TW - pl - pr, h = TH - pt - pb;
+    const { all, risk, nb } = tlBins;
+    const max = Math.max(...all) || 1;
+    const bw = w / nb;
+    for (let i = 0; i < nb; i++) {
+      const x = pl + i * bw;
+      const ha = Math.sqrt(all[i] / max) * h, hr = Math.sqrt(risk[i] / max) * h;
+      tctx.fillStyle = '#20384a'; tctx.fillRect(x + 0.5, pt + h - ha, Math.max(1, bw - 1), ha);
+      if (hr > 0) { tctx.fillStyle = 'rgba(255,77,94,0.85)'; tctx.fillRect(x + 0.5, pt + h - hr, Math.max(1, bw - 1), hr); }
+    }
+    tctx.font = '9px IBM Plex Mono, monospace'; tctx.fillStyle = '#545c6c'; tctx.textBaseline = 'alphabetic';
+    for (let d = 0; d <= 30; d += 5) { const x = pl + (d * 24 / E.HOURS) * w; tctx.fillRect(x, pt + h, 1, 3); tctx.fillText('D' + (d + 1), Math.min(x + 2, TW - 22), TH - 3); }
+    for (const m of tlMarks) {
+      const x = pl + (m.t / E.HOURS) * w;
+      tctx.fillStyle = TYPO_COLOR[m.c.typology] || COLORS.amber;
+      tctx.fillRect(x, pt, 1.5, h);
+      tctx.beginPath(); tctx.moveTo(x, pt); tctx.lineTo(x + 6, pt + 3); tctx.lineTo(x, pt + 6); tctx.fill();
+    }
+    if (S.tc != null) {
+      const x1 = pl + (S.tc / E.HOURS) * w, x0 = pl + (Math.max(0, S.tc - 12) / E.HOURS) * w;
+      tctx.fillStyle = 'rgba(76,194,230,0.12)'; tctx.fillRect(x0, pt, x1 - x0, h);
+      tctx.fillStyle = '#4cc2e6'; tctx.fillRect(x1 - 0.5, pt - 4, 1.5, h + 6);
+    }
+    $('#tlCursor').textContent = S.tc != null ? `${when(Math.max(0, S.tc - 12))} → ${when(S.tc)}` : '';
+  }
+  function tlSet(t) { S.tc = t == null ? null : Math.max(0, Math.min(E.HOURS, t)); tlDraw(); }
+  function tlFromEvent(ev) { const r = tl.getBoundingClientRect(); return ((ev.clientX - r.left - 8) / (TW - 16)) * E.HOURS; }
+  let tlDrag = false;
+  tl.addEventListener('mousedown', (ev) => { tlStop(); tlDrag = true; tlSet(tlFromEvent(ev)); });
+  window.addEventListener('mousemove', (ev) => { if (tlDrag) tlSet(tlFromEvent(ev)); });
+  window.addEventListener('mouseup', () => { tlDrag = false; });
+  tl.addEventListener('mousemove', (ev) => {
+    if (tlDrag || !tlBins) return;
+    const t = tlFromEvent(ev), i = Math.max(0, Math.min(tlBins.nb - 1, Math.floor(t / BIN)));
+    const near = tlMarks.find((m) => Math.abs(m.t - t) < BIN);
+    tl.title = `${when(i * BIN)}–${when(i * BIN + BIN)} · ${inrShort(tlBins.all[i])} moved · ${inrShort(tlBins.risk[i])} through alerts` + (near ? `\n${near.c.name} ${near.c.typology} first seen ${when(near.t)}` : '');
+  });
+  function tlStop() { if (tlPlay) { cancelAnimationFrame(tlPlay); tlPlay = null; } $('#tlPlay').textContent = '▶ Replay'; }
+  $('#tlPlay').onclick = () => {
+    if (tlPlay) { tlStop(); return; }
+    if (S.tc == null || S.tc >= E.HOURS) S.tc = 12;
+    $('#tlPlay').textContent = '❚❚ Pause';
+    let last = performance.now();
+    const step = (now) => { const dt = (now - last) / 1000; last = now; tlSet(S.tc + dt * 24); if (S.tc >= E.HOURS) { tlStop(); return; } tlPlay = requestAnimationFrame(step); };
+    tlPlay = requestAnimationFrame(step);
+  };
+  $('#tlClear').onclick = () => { tlStop(); tlSet(null); };
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
@@ -653,21 +754,69 @@
         <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
-      <h3>Why this score</h3>
-      ${s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>'}
-      <h3>Profile</h3>
-      <div class="stats">
+      ${box('i-ego', 'Counterparty network', `${(adj.get(id) || new Set()).size} direct`, `<div class="ego">${egoSvg(id)}</div><div class="hist">${histSvg(id)}</div>`)}
+      ${box('i-why', 'Why this score', `${s.reasons.filter((r) => r.pts > 0).length} signals`, s.reasons.length ? s.reasons.map((r) => `<div class="reason ${r.pts < 0 ? 'neg' : r.code === 'R8' ? 'net' : r.code === 'G1' ? 'gnn' : ''}"><code>${r.code}</code><div><b>${E.REASONS[r.code].label}</b><small>${r.detail}</small></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></div>`).join('') : '<p class="empty">No risk signals.</p>')}
+      ${box('i-prof', 'Profile', '', `<div class="stats">
         <div><span>Inflow</span><b>${inrShort(f.inAmt)}</b></div>
         <div><span>Outflow</span><b>${inrShort(f.outAmt)}</b></div>
         <div><span>Forwarded</span><b>${f.inAmt ? Math.round(Math.min(1.2, f.passRatio) * 100) + '%' : '–'}</b></div>
         <div><span>Median dwell</span><b>${f.medianDwell != null ? f.medianDwell.toFixed(1) + 'h' : '–'}</b></div>
         <div><span>Payers / payees</span><b>${f.uniqIn} / ${f.uniqOut}</b></div>
         <div><span>Cross-bank out</span><b>${Math.round(f.crossShare * 100)}%</b></div>
-      </div>
-      <h3>Money trail ${shown.length < tx.length ? `<small style="text-transform:none;color:var(--dim)">(${shown.length} of ${tx.length})</small>` : ''}</h3>
-      <div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>
+      </div>`)}
+      ${box('i-trail', 'Money trail', shown.length < tx.length ? `${shown.length} of ${tx.length}` : `${tx.length} transfers`, `<div class="trail">${shown.map((x) => { const inb = x.dst === id; return `<div><span style="color:var(--muted)">${when(x.t)}</span><span class="${inb ? 'in' : 'out'}">${inb ? '←' : '→'}</span><span>${label(inb ? x.src : x.dst)}</span><b class="${inb ? 'in' : 'out'}">${inr(x.amt)}</b></div>`; }).join('')}</div>`)}
       <div class="truth">Synthetic ground truth: ${a.label ? `<b style="color:var(--red)">planted mule</b> · ${a.role} in ring ${a.ring}` : `legitimate ${HUB_KINDS.has(a.kind) ? a.kind : a.role ? a.role.replace('-', ' ') : 'customer'}`}. Not used by the scorer.</div>`;
-    $$('#tab-inspect a[data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
+    $$('#tab-inspect a[data-go], #tab-inspect [data-go]').forEach((x) => (x.onclick = () => selectAccount(x.dataset.go)));
+    wireBoxes('#tab-inspect');
+  }
+
+  // ego network of the selected account: neighbours on a ring, sized by value exchanged, coloured by risk
+  function egoSvg(id) {
+    const w = 360, h = 150, cx = w / 2, cy = h / 2;
+    const flows = new Map();
+    for (const x of S.data.txns) {
+      if (x.src !== id && x.dst !== id) continue;
+      const o = x.src === id ? x.dst : x.src;
+      if (S.data.byId.get(o).system) continue;
+      const e = flows.get(o) || { in: 0, out: 0 };
+      if (x.dst === id) e.in += x.amt; else e.out += x.amt;
+      flows.set(o, e);
+    }
+    const list = [...flows.entries()].sort((a, b) => (b[1].in + b[1].out) - (a[1].in + a[1].out)).slice(0, 14);
+    if (!list.length) return '<p class="empty">No account-to-account transfers.</p>';
+    const max = Math.max(...list.map(([, e]) => e.in + e.out));
+    const me = S.res.scores.get(id);
+    const col = (sc) => (sc >= S.th ? COLORS.red : sc >= S.th - 15 ? COLORS.amber : '#4a5a70');
+    let g = '';
+    list.forEach(([o, e], i) => {
+      const ang = (i / list.length) * Math.PI * 2 - Math.PI / 2;
+      const x = cx + Math.cos(ang) * 120, y = cy + Math.sin(ang) * 52;
+      const sc = S.res.scores.get(o).score;
+      const cross = S.data.byId.get(o).bank !== S.data.byId.get(id).bank;
+      const wdt = 0.6 + 2.4 * ((e.in + e.out) / max);
+      const c = col(sc);
+      g += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${e.out >= e.in ? '#ffb020' : '#3ddc97'}" stroke-opacity=".55" stroke-width="${wdt.toFixed(2)}" ${cross ? 'stroke-dasharray="3 2"' : ''}/>`;
+      g += `<g data-go="${o}" style="cursor:pointer"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${sc >= S.th ? 5 : 3.5}" fill="${c}" ${sc >= S.th ? `stroke="${c}" stroke-opacity=".4" stroke-width="4"` : ''}/><text x="${(x + (x < cx ? -7 : 7)).toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${x < cx ? 'end' : 'start'}">${o}</text></g>`;
+    });
+    g += `<circle cx="${cx}" cy="${cy}" r="9" fill="${col(me.score)}" stroke="#e8f6fc" stroke-width="1.2"/>`;
+    return `<svg viewBox="0 0 ${w} ${h}">${g}</svg>`;
+  }
+  // daily inflow (up) and outflow (down) for the selected account
+  function histSvg(id) {
+    const days = Math.ceil(E.HOURS / 24), inn = new Float64Array(days), out = new Float64Array(days);
+    for (const x of S.data.txns) {
+      const d = Math.min(days - 1, Math.floor(x.t / 24));
+      if (x.dst === id) inn[d] += x.amt; else if (x.src === id) out[d] += x.amt;
+    }
+    const max = Math.max(...inn, ...out) || 1, w = 360, h = 56, mid = 26, bw = w / days;
+    let g = `<line x1="0" x2="${w}" y1="${mid}" y2="${mid}" stroke="#1a202c"/>`;
+    for (let d = 0; d < days; d++) {
+      const a = (inn[d] / max) * 22, b = (out[d] / max) * 22;
+      if (a) g += `<rect x="${(d * bw + 1).toFixed(1)}" y="${(mid - a).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${a.toFixed(1)}" fill="#3ddc97" fill-opacity=".8"/>`;
+      if (b) g += `<rect x="${(d * bw + 1).toFixed(1)}" y="${mid}" width="${(bw - 2).toFixed(1)}" height="${b.toFixed(1)}" fill="#ffb020" fill-opacity=".8"/>`;
+    }
+    g += `<text x="0" y="${h - 1}">D1</text><text x="${w - 22}" y="${h - 1}">D30</text><text x="${w / 2 - 50}" y="${h - 1}">daily in ▲ / out ▼</text>`;
+    return `<svg viewBox="0 0 ${w} ${h}">${g}</svg>`;
   }
 
   function renderAbout() {
@@ -694,7 +843,7 @@
   }
 
   function renderAll() {
-    renderStrip(); renderStream(); renderGraphInfo(); renderTools(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
+    renderStrip(); renderStream(); renderGraphInfo(); renderTools(); tlCompute(); tlDraw(); renderLegend(); renderMetrics(); renderClusters(); renderAlerts(); renderInspector(); renderAbout();
   }
 
   // ---------- controls ----------
@@ -751,9 +900,10 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', () => { resize(); tlResize(); });
   if (!S.motion) document.body.classList.add('reduce');
   resize();
+  tlResize();
   Promise.all(['model/gnn.json', 'model/gnn-bank.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))))
     .then(([consortium, bank]) => { S.models = { consortium, bank }; })
     .catch(() => { S.model = 'rules'; $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x.dataset.model === 'rules')); })

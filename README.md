@@ -127,6 +127,11 @@ Freezing every account that received a slice of fraud money locks out shopkeeper
 - **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
 
 Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+## Load your own transactions
+
+`public/csvimport.js` (`window.MuleCSV`) reads a CSV in the browser; nothing is uploaded. It detects columns by name (sender / receiver account, amount, timestamp, optional banks and a label such as `is_laundering`, `mule` or `fraud`), and also understands the IBM AML synthetic header and PaySim's `nameOrig` / `nameDest` / `step` / `isFraud`. Unknown bank names map to the six demo banks by a stable hash, timestamps are scaled into the 30-day window, and files without labels run with truth-based metrics switched off. Malformed rows are skipped and reported by line; files are capped at 50,000 transactions. Try `public/samples/sample_transactions.csv` (synthetic, seed 2029, written by `scripts/make_sample_csv.js`): it reproduces the built-in numbers exactly. Tests: `node scripts/test_csvimport.js`.
+
+Format support credits: IBM AMLworld synthetic transactions (Altman et al., [arXiv 2306.16424](https://arxiv.org/abs/2306.16424)) for the column layout, and PaySim (Lopez-Rojas et al., 2016) for its column names. No rows from either dataset are included.
 
 ## Run locally
 
@@ -149,6 +154,7 @@ scripts/test.js     CI quality gate
 public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark and table
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
+public/csvimport.js CSV import (own transaction files), sample in public/samples/
 ```
 
 ## Next steps

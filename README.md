@@ -1,14 +1,10 @@
-# MuleScope · FIN06 Cross-Bank Mule Network Detection
+# MuleScope
 
-**Hackday 2.0 (Decodep) · Challenge ID: FIN06 · Team: Mahak & Roshini**
+**Cross-bank money-mule network detection with explainable graph risk scoring**
 
 MuleScope finds money-mule networks that hide across several banks. It builds a synthetic 30-day ledger for six fictional banks, plants realistic mule rings among legitimate merchants, payroll and everyday customers, and scores every account with an explainable graph engine. Every alert comes with plain-English reason codes, mule clusters are mapped end to end, and precision, recall and false positives are measured live against the planted ground truth.
 
 Everything runs in the browser. No backend, no API keys, no real data.
-
-![MuleScope overview](docs/img/overview.png)
-
-Pitch deck: [docs/MuleScope_FIN06_Hackday2.pptx](docs/MuleScope_FIN06_Hackday2.pptx)
 
 ## Results (threshold 50, 20 unseen seeds)
 
@@ -61,7 +57,7 @@ Alerts above the threshold are grouped into clusters (connected components among
 
 **Single bank vs consortium:** in single-bank mode, each bank only knows counterparties inside its own book, so cross-bank loops and network links disappear. In consortium mode, banks join the graph on pseudonymous account tokens (salted, keyed hashes), with amounts and timestamps only, no names or KYC.
 
-## Demo script (3 minutes)
+## Walkthrough (3 minutes)
 
 1. Open the app: ~615 accounts across 6 banks. Point at the red clusters and the teal-ringed merchant hubs.
 2. **Metrics tab:** 95% precision, 86% recall, about 3 false positives. The legacy volume rule raises ~150 false alarms, ~70 on merchants and payroll.

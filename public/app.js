@@ -447,7 +447,7 @@
   function renderAbout() {
     $('#tab-about').innerHTML = `<div class="about">
       <h3>What this is</h3>
-      <p>Hackday 2.0 · <b>FIN06 Cross-Bank Mule Network Detection</b>. A synthetic 30-day ledger across six fictional banks, with legitimate hubs and planted mule rings, scored by an explainable graph engine that runs entirely in your browser.</p>
+      <p><b>Cross-bank mule network detection</b>. A synthetic 30-day ledger across six fictional banks, with legitimate hubs and planted mule rings, scored by an explainable graph engine that runs entirely in your browser.</p>
       <h3>Planted typologies</h3>
       <ul><li><b>Collector fan-out</b>: scam victims pay new accounts that split and forward within hours, then cash out.</li>
       <li><b>Cross-bank layering</b>: a compromised account pushes funds through 4–6 banks, losing a small cut per hop.</li>

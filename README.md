@@ -176,6 +176,16 @@ Freezing every account that received a slice of fraud money locks out shopkeeper
 - **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
 
 Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+## Live stream with investigator feedback
+
+Press **Live** in the *Temporal flow* dock to watch the 30-day ledger arrive as traffic (about 48 s at 1x; 2x and 4x, pause and single-step are available). `public/stream.js` (`window.MuleStream`) re-runs the unchanged engine every 6 simulated hours on the transactions seen so far and emits time-stamped events: an alert when an account first crosses the threshold, and a notice when a new multi-account network forms. The graph shows only accounts and links seen so far, new alerts pulse (not under reduced motion), and the dock shows the simulated clock, transactions seen, alerts raised, active alerts and money flagged. **Exit live** puts back the normal full-data view.
+
+- **Warm-up hold.** The GraphSAGE model was trained on complete 30-day graphs and over-alerts on thin histories (seed 2029: 218 innocent accounts would alert during the replay). An alert carried only by the model, with reason codes alone below the threshold, is *held* on the watchlist until the account has 15 transfers in view. The end-of-window run releases every hold.
+- **Same answer at the end.** For seed 2029 the stream ends on exactly the full-data result: **64 active alerts, ₹2.39 Cr through alerts**. Along the way it raises **69 alerts** (8 on legitimate accounts, 5 of which clear again as more history arrives) and announces 10 new networks.
+- **Investigator feedback.** Each live alert, and the Inspector for any flagged account, has **Confirm mule** and **False alarm** buttons (kept for the session only). A threshold suggestion is computed from the labelled scores: the highest threshold that drops the most dismissed alerts while keeping every confirmed mule, bounded to 10–90 and at most +25 per step, explained in one line such as *"3 false alarms dismissed: threshold 50 → 56 would remove 2 of them, keeps all 5 confirmed"*. If a confirmed mule falls below the threshold, it suggests lowering instead. Nothing changes until **Apply** is pressed, and **Undo** puts the previous threshold back.
+
+Tests: `node scripts/test_stream.js` (end state equals the full run, events are time-ordered, retune math on small fixtures).
+
 ## Load your own transactions
 
 `public/csvimport.js` (`window.MuleCSV`) reads a CSV in the browser; nothing is uploaded. It detects columns by name (sender / receiver account, amount, timestamp, optional banks and a label such as `is_laundering`, `mule` or `fraud`), and also understands the IBM AML synthetic header and PaySim's `nameOrig` / `nameDest` / `step` / `isFraud`. Unknown bank names map to the six demo banks by a stable hash, timestamps are scaled into the 30-day window, and files without labels run with truth-based metrics switched off. Malformed rows are skipped and reported by line; files are capped at 50,000 transactions. Try `public/samples/sample_transactions.csv` (synthetic, seed 2029, written by `scripts/make_sample_csv.js`): it reproduces the built-in numbers exactly. Tests: `node scripts/test_csvimport.js`.
@@ -205,6 +215,7 @@ public/hardened.js  hardened mode: model choice, live Rules / Rules + GNN / Hard
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
 public/csvimport.js CSV import (own transaction files), sample in public/samples/
+public/stream.js    live stream replay, alert events, investigator feedback and threshold retune
 public/roi.js       impact estimator and regulatory mapping (Metrics tab)
 ```
 

@@ -36,6 +36,7 @@
     return window.MuleHardened ? window.MuleHardened.pickModel(S.models, S.model, scope).model : S.models[scope];
   }
   function rescore() {
+    if (S.live) liveExit(true); // any rescoring control ends the live stream first
     const t0 = performance.now();
     const useGnn = S.model !== 'rules' && S.models;
     const opt = (scope) => { const g = gnnFor(scope); return g ? { gnn: g } : {}; };
@@ -112,9 +113,11 @@
     sim.alpha(0.4).restart();
   }
 
+  // live stream: an alert is what the stream raised (warm-up holds stay on the watchlist)
+  const isAlert = (s) => (S.live ? S.res.flagged.has(s.id) : s.score >= S.th);
   function nodeColor(n) {
     const s = S.res.scores.get(n.id);
-    const flagged = s.score >= S.th;
+    const flagged = isAlert(s);
     if (S.view === 'outcome') {
       const lab = n.a.label;
       if (lab && flagged) return COLORS.red;
@@ -130,13 +133,13 @@
   // ---------- renderer: recessed micro-nodes, cluster halos, flow pulses ----------
   let dash = 0, pulseEdges = [], pulseKey = '';
   function pickPulseEdges() {
-    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model + '|' + (S.bankView || '');
+    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model + '|' + (S.bankView || '') + (S.live ? '|L' + S.live.T : '');
     if (key === pulseKey) return pulseEdges;
     pulseKey = key;
     const flagged = S.res.flagged, bankScope = S.scope === 'bank';
     const cand = [];
     for (const l of links) {
-      if (cutLink(l)) continue;
+      if (cutLink(l) || lvHide(l)) continue;
       const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
       const fast = l.amt / l.n >= 10000;
       if (!(risky || (fast && l.cross))) continue;
@@ -149,6 +152,9 @@
   // privacy proof: what one bank sees on its own (other banks' accounts masked, links into them severed)
   const masked = (n) => S.bv && !S.bv.visibleIds.has(n.id);
   function cutLink(l) { return (S.scope === 'bank' && l.cross) || (S.bv && (masked(l.source) || masked(l.target))); }
+  // live stream: links and accounts not yet seen at the simulated clock stay hidden or dimmed
+  const lvHide = (l) => S.live && l.times[0] > S.live.t;
+  const lvUnseen = (n) => S.live && !S.live.isSeen(n.id);
   function drawR(n, isF) {
     const base = isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42;
     const k = transform.k;
@@ -261,7 +267,7 @@
     let best = null, bd = rad * rad;
     const proj = OR.on;
     for (const n of nodes) {
-      if (masked(n)) continue;
+      if (masked(n) || lvUnseen(n)) continue;
       const px = proj && n.px != null ? n.px : n.x + (n.mx || 0), py = proj && n.py != null ? n.py : n.y + (n.my || 0);
       const dx = px - x, dy = py - y, d = dx * dx + dy * dy;
       if (d < bd) { bd = d; best = n; }
@@ -299,7 +305,7 @@
       ctx.beginPath();
       for (const l of links) {
         if (side && !side(l)) continue;
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
         if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
         ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -314,7 +320,7 @@
       ctx.beginPath();
       for (const l of links) {
         const sev = S.bv ? (masked(l.source) !== masked(l.target)) && (flagged.has(l.source.id) || flagged.has(l.target.id)) : l.cross && flagged.has(l.source.id) && flagged.has(l.target.id);
-        if (sev) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+        if (sev && !lvHide(l)) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
       }
       ctx.setLineDash([3 / k, 5 / k]);
       ctx.strokeStyle = 'rgba(177,140,255,0.25)';
@@ -326,7 +332,7 @@
       ctx.beginPath();
       for (const l of links) {
         if (side && !side(l)) continue;
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
         if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
         ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -406,7 +412,7 @@
       ctx.beginPath();
       const hot = [];
       for (const l of links) {
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (!active(l)) continue;
         if (flagged.has(l.source.id) && flagged.has(l.target.id)) hot.push(l);
         else { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
@@ -423,6 +429,7 @@
         ctx.globalAlpha = OR.on ? 0.16 * (n.pa || 1) : 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
         ctx.strokeStyle = '#5b6578'; ctx.lineWidth = 0.5 / k; ctx.stroke(); continue;
       }
+      if (lvUnseen(n)) { ctx.globalAlpha = 0.12; ctx.beginPath(); ctx.arc(n.x, n.y, 0.8, 0, Math.PI * 2); ctx.fillStyle = '#3a4456'; ctx.fill(); continue; }
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const dim = focus && !focus.has(n.id);
@@ -603,7 +610,7 @@
     if (!n) { tip.hidden = true; return; }
     const s = S.res.scores.get(n.id), a = n.a, f = s.f;
     const c = S.res.flagged.has(n.id) ? clusterOf(n.id) : null;
-    const st = s.score >= S.th ? ['Alert', COLORS.red] : s.score >= S.th - 15 ? ['Watchlist', COLORS.amber] : ['Normal', COLORS.green];
+    const st = isAlert(s) ? ['Alert', COLORS.red] : s.score >= S.th - 15 ? ['Watchlist', COLORS.amber] : ['Normal', COLORS.green];
     const top = s.reasons.filter((q) => q.pts > 0).slice(0, 2);
     tip.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><b>${n.id}</b><b style="color:${st[1]}">${s.score} · ${st[0]}</b></div>
       <div class="k"><span>Bank</span><span>${E.BANK_BY_CODE[a.bank].name}</span></div>
@@ -715,6 +722,7 @@
     if (S.tc != null) {
       const x1 = pl + (S.tc / E.HOURS) * w, x0 = pl + (Math.max(0, S.tc - 12) / E.HOURS) * w;
       tctx.fillStyle = 'rgba(76,194,230,0.12)'; tctx.fillRect(x0, pt, x1 - x0, h);
+      if (S.live) { tctx.fillStyle = 'rgba(10,13,19,0.72)'; tctx.fillRect(x1, 0, TW - x1, TH); } // live: the future has not arrived yet
       tctx.fillStyle = '#4cc2e6'; tctx.fillRect(x1 - 0.5, pt - 4, 1.5, h + 6);
     }
     $('#tlCursor').textContent = S.tc != null ? `${when(Math.max(0, S.tc - 12))} → ${when(S.tc)}` : '';
@@ -733,6 +741,7 @@
   });
   function tlStop() { if (tlPlay) { cancelAnimationFrame(tlPlay); tlPlay = null; } $('#tlPlay').textContent = '▶ Replay'; }
   $('#tlPlay').onclick = () => {
+    if (S.live) liveExit();
     if (tlPlay) { tlStop(); return; }
     if (S.tc == null || S.tc >= E.HOURS) S.tc = 12;
     $('#tlPlay').textContent = '❚❚ Pause';
@@ -740,7 +749,166 @@
     const step = (now) => { const dt = (now - last) / 1000; last = now; tlSet(S.tc + dt * 24); if (S.tc >= E.HOURS) { tlStop(); return; } tlPlay = requestAnimationFrame(step); };
     tlPlay = requestAnimationFrame(step);
   };
-  $('#tlClear').onclick = () => { tlStop(); tlSet(null); };
+  $('#tlClear').onclick = () => { if (S.live) liveExit(); tlStop(); tlSet(null); };
+
+  // ---------- live stream: the 30 days replayed as production traffic, with investigator feedback ----------
+  // Every 6 simulated hours the unchanged engine re-scores the transactions seen so far (public/stream.js).
+  // The graph shows only accounts and links seen so far; exit restores the normal full-data view exactly.
+  const MS = window.MuleStream;
+  const LIVE_RATE = E.HOURS / 48; // simulated hours per second at 1x: 30 days in about 48 s
+  function fbStore() {
+    if (!S.fb || S.fbData !== S.data) { S.fb = new Map(); S.fbData = S.data; S.retuneUndo = null; }
+    return S.fb;
+  }
+  function retuneNow() {
+    if (!MS || !fbStore().size) return null;
+    return MS.retune({ labels: fbStore(), scores: S.res.scores, th: S.th });
+  }
+  function fbBlockHTML(id) {
+    if (!MS) return '';
+    const r = retuneNow();
+    return `<div class="fb-row"><span>Investigator review</span>${MS.fbButtons(id, fbStore().get(id))}</div>${MS.retuneHTML(r, S.retuneUndo)}`;
+  }
+  function liveStatsText() {
+    const L = S.live, st = L.stream.stats(L.t);
+    return `<b>${when(Math.min(L.t, L.stream.hours - 1 / 60))}</b> · ${st.txns.toLocaleString('en-IN')} txns · <b>${st.alerts}</b> alerts raised · ${st.active} active${st.held ? ` · ${st.held} held` : ''} · <b>${inrShort(st.money)}</b> flagged`;
+  }
+  function renderLiveFeed() {
+    const L = S.live; if (!L || !MS) return;
+    $('#streamCount').textContent = `live · ${L.stream.stats(L.t).alerts}`;
+    const box = $('#stream');
+    {
+      const evs = L.stream.eventsUntil(L.t).slice(-80).reverse();
+      box.innerHTML = `<div id="lvRetune">${MS.retuneHTML(retuneNow(), S.retuneUndo)}</div><div id="lvFeed">${evs.map((ev) => MS.eventHTML(ev, fbStore(), false)).join('')}</div>` +
+        (evs.length ? '' : '<p class="empty lv-empty" style="padding:8px 12px">Waiting for the first alert. Thin-history model alerts are held until the account has ' + L.stream.holdTxns + ' transfers.</p>');
+    }
+  }
+  function liveAppend(evs) {
+    const feed = $('#lvFeed'); if (!feed || !evs.length) return;
+    const e0 = $('#stream .lv-empty'); if (e0) e0.remove();
+    feed.insertAdjacentHTML('afterbegin', evs.slice().reverse().map((ev) => MS.eventHTML(ev, fbStore(), S.motion)).join(''));
+    while (feed.children.length > 80) feed.lastElementChild.remove();
+  }
+  function refreshFb(id) {
+    $$('#stream .lv-ev').forEach((row) => { if (row.dataset.id === id) { const fb = row.querySelector('.fb'); if (fb) fb.outerHTML = MS.fbButtons(id, fbStore().get(id)); } });
+    const rt = $('#lvRetune'); if (rt) rt.innerHTML = MS.retuneHTML(retuneNow(), S.retuneUndo);
+    const ib = $('#inspFb'); if (ib && S.selected) ib.innerHTML = fbBlockHTML(S.selected);
+  }
+  function setThreshold(v) {
+    const el = $('#th');
+    el.value = v;
+    el.dispatchEvent(new Event('input'));
+  }
+  function onFbClick(ev) {
+    const b = ev.target.closest('[data-fb], [data-retune]');
+    if (!b || !MS) return;
+    ev.stopPropagation();
+    if (b.dataset.fb) {
+      const id = b.dataset.id, s = S.res.scores.get(id);
+      MS.feedback(fbStore(), id, b.dataset.fb, { t: S.live ? S.live.t : null, score: s ? s.score : null });
+      refreshFb(id);
+      return;
+    }
+    if (b.dataset.retune === 'apply') {
+      const r = retuneNow();
+      if (!r || !r.ok) return;
+      S.retuneUndo = S.th; setThreshold(r.to);
+      toast(`<b>Threshold ${r.from} → ${r.to}</b> applied from investigator feedback. Undo restores ${r.from}.`);
+    } else if (b.dataset.retune === 'undo' && S.retuneUndo != null) {
+      const back = S.retuneUndo; S.retuneUndo = null; setThreshold(back);
+    }
+    refreshFb(S.selected);
+  }
+  $('#stream').addEventListener('click', (ev) => {
+    if (!S.live) return;
+    const go = ev.target.closest('[data-go]');
+    if (go) { selectAccount(go.dataset.go); return; }
+    onFbClick(ev);
+  });
+  $('#tab-inspect').addEventListener('click', onFbClick);
+
+  function liveApply(step) {
+    const L = S.live; if (!step || !L) return;
+    S.res = step.view; L.T = step.T; pulseKey = '';
+    if (S.motion && !reduceMotion) { const now = performance.now(); for (const ev of step.events) if (ev.type === 'alert') S.pulse.set(ev.id, now); }
+    liveAppend(step.events);
+    renderStrip(); renderGraphInfo(); tlCompute();
+    $('#streamCount').textContent = `live · ${L.stream.stats(L.t).alerts}`;
+  }
+  function liveUi() {
+    const L = S.live, on = !!L;
+    $('#tlLive').textContent = on ? '■ Exit live' : '● Live';
+    $('#tlLive').classList.toggle('on', on);
+    $('#liveCtl').hidden = !on;
+    $('#liveStats').hidden = !on;
+    for (const sel of ['#tlCursor', '#tlPlay', '#tlClear', '.dock-legend']) { const el = $(sel); if (el) el.hidden = on; }
+    if (!on) return;
+    $('#livePause').textContent = L.playing ? '❚❚ Pause' : (L.t >= L.stream.hours ? '↺ Restart' : '▶ Play');
+    $('#liveStep').disabled = L.playing || L.stream.done;
+    $$('#liveSpeed button').forEach((b) => b.classList.toggle('on', +b.dataset.sp === L.speed));
+  }
+  function liveTick(now) {
+    const L = S.live; if (!L) return;
+    const dt = Math.min(0.1, Math.max(0, (now - L.last) / 1000)); L.last = now;
+    const st = L.stream;
+    if (L.playing) {
+      const target = L.t + dt * LIVE_RATE * L.speed;
+      if (!st.done && st.times[st.computed] <= target) liveApply(st.next()); // at most one scoring run per frame
+      L.t = st.done ? Math.min(target, st.hours) : Math.min(target, st.times[st.computed] - 1e-6);
+      if (st.done && L.t >= st.hours) { L.playing = false; liveUi(); toast(`<b>End of window.</b> ${S.res.flagged.size} active alerts, the same as the full-data run. ${st.stats(L.t).alerts} alerts were raised along the way.`); }
+    }
+    S.tc = L.t; tlDraw();
+    const txt = liveStatsText();
+    if (txt !== L.txt) { L.txt = txt; $('#liveStats').innerHTML = txt; }
+    L.raf = requestAnimationFrame(liveTick);
+  }
+  function liveStart() {
+    if (!MS || S.live) return;
+    tlStop();
+    const useGnn = S.model === 'gnn' && S.models;
+    const stream = MS.create(E, S.data, { threshold: S.th, scope: S.scope, gnn: useGnn ? gnnFor(S.scope) : null, step: 6 });
+    const L = { stream, t: 0, T: 0, speed: S.live0speed || 1, playing: true, raf: null, last: performance.now(), txt: '',
+      saved: { res: S.res, tc: S.tc, th: S.th, selected: S.selected, focus: S.focus, focusLabel: S.focusLabel } };
+    L.isSeen = (id) => stream.seen(id, L.t);
+    S.live = L;
+    S.selected = null; S.focus = null; $('#focusbar').hidden = true; S.pulse.clear();
+    const first = stream.next();
+    L.t = first.T;
+    liveApply(first);
+    renderLiveFeed(); renderInspector(); renderLegend(); liveUi();
+    L.raf = requestAnimationFrame(liveTick);
+    toast('<b>Live stream.</b> The 30 days arrive as traffic; every 6 simulated hours the same engine re-scores what it has seen. Review alerts with Confirm mule or False alarm.', 6000);
+  }
+  function liveExit(silent) {
+    const L = S.live; if (!L) return;
+    cancelAnimationFrame(L.raf);
+    S.live = null; S.live0speed = L.speed;
+    S.res = L.saved.res; S.tc = L.saved.tc;
+    S.pulse.clear(); pulseKey = '';
+    liveUi();
+    if (silent) return; // a rescoring control (new data, scope, model, injection) takes over from here
+    S.selected = L.saved.selected; S.focus = L.saved.focus; S.focusLabel = L.saved.focusLabel;
+    $('#focusbar').hidden = !S.focus; if (S.focus) $('#focusLabel').textContent = S.focusLabel;
+    if (S.th !== L.saved.th) { rescore(); renderAll(); relayout(); } else renderAll();
+  }
+  function liveThreshold() {
+    const L = S.live; if (!L) return;
+    liveApply(L.stream.setThreshold(S.th));
+    renderLegend(); refreshFb(S.selected);
+  }
+  if (MS && $('#tlLive')) {
+    $('#tlLive').onclick = () => (S.live ? liveExit() : liveStart());
+    $('#livePause').onclick = () => {
+      const L = S.live; if (!L) return;
+      if (!L.playing && L.t >= L.stream.hours) { liveExit(); liveStart(); return; }
+      L.playing = !L.playing; L.last = performance.now(); liveUi();
+    };
+    $('#liveStep').onclick = () => {
+      const L = S.live; if (!L || L.playing || L.stream.done) return;
+      const r = L.stream.next(); L.t = r.T; liveApply(r); liveUi();
+    };
+    $$('#liveSpeed button').forEach((b) => (b.onclick = () => { if (S.live) { S.live.speed = +b.dataset.sp; liveUi(); } }));
+  } else if ($('#tlLive')) $('#tlLive').hidden = true;
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
@@ -874,6 +1042,7 @@
     return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="0,${h - 1} ${pts} ${w},${h - 1}" fill="${color}18" stroke="none"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1"/></svg>`;
   }
   function renderStream() {
+    if (S.live) { renderLiveFeed(); return; }
     const rows = [...S.res.flagged].map((id) => S.res.scores.get(id)).sort((a, b) => b.score - a.score);
     $('#streamCount').textContent = rows.length;
     const daily = dailyFlow();
@@ -907,7 +1076,7 @@
 
   function renderLegend() {
     const rows = S.view === 'risk'
-      ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
+      ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', S.live ? 'Watchlist or held (thin history)' : 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
       : [[COLORS.red, 'True positive (planted mule caught)'], [COLORS.amber, 'False positive'], [COLORS.violet, 'Missed mule'], [COLORS.slate, 'True negative'], ['ring', 'Legit hub profile']];
     let html = rows.map(([c, t]) => `<div><i class="${c === 'ring' ? 'ring' : ''}" style="${c === 'ring' ? '' : 'background:' + c}"></i>${t}</div>`).join('');
     if (S.bv) html += `<div><i style="background:transparent;border:1px solid #5b6578"></i>Account at another bank (masked)</div><div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Transfer into another bank (severed)</div>`;
@@ -1222,7 +1391,7 @@
     const el = $('#tab-inspect');
     if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
     const id = S.selected, a = S.data.byId.get(id), s = S.res.scores.get(id), f = s.f;
-    const flagged = s.score >= S.th;
+    const flagged = isAlert(s);
     const col = flagged ? COLORS.red : s.score >= S.th - 15 ? COLORS.amber : COLORS.green;
     const c = clusterOf(id);
     const tx = S.data.txns.filter((x) => x.src === id || x.dst === id).sort((p, q) => p.t - q.t);
@@ -1236,6 +1405,7 @@
         <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
+      ${flagged || fbStore().has(id) ? `<div class="insp-fb" id="inspFb">${fbBlockHTML(id)}</div>` : ''}
       ${window.MuleSAR && (flagged || (c && c.size > 1)) ? `<div class="insp-actions">${flagged ? `<button class="sarbtn" data-sar="acct">Generate FIU / SAR draft</button>` : ''}${c && c.size > 1 ? `<button class="sarbtn" data-sar="cluster">SAR draft · ${c.name} (${c.size})</button>` : ''}</div>` : ''}
       ${window.PilotAgents ? `<div class="copilot" id="copilot">
         <div class="cp-head"><span>Ask Copilot</span><small>Answers from this graph only · no data leaves your browser</small></div>
@@ -1343,6 +1513,7 @@
   // ---------- controls ----------
   $('#th').oninput = (e) => {
     S.th = +e.target.value; $('#thVal').textContent = S.th;
+    if (S.live) { liveThreshold(); return; }
     rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
   };
   $$('#scopeSeg button').forEach((b) => (b.onclick = () => {

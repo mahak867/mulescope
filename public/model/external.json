@@ -1,0 +1,509 @@
+{
+  "generated": "2026-12-19",
+  "source": {
+    "name": "IBM AMLSim sample outputs",
+    "repo": "github.com/IBM/AMLSim",
+    "commit": "7338a4bcb1af9bcfea2201ad7daccfe2a4d569ca",
+    "files": [
+      "sample/20K_cycle200.tgz",
+      "sample/20K_fanin200.tgz",
+      "sample/20K_fanin200cycle200.tgz"
+    ],
+    "license": "Apache-2.0",
+    "why": "IBM AMLworld HI-Small/LI-Small files could not be downloaded from this environment, and AMLSim needs a MASON jar that is not on GitHub to simulate new data, so the pre-generated samples IBM ships in the AMLSim repo are used."
+  },
+  "level": "account",
+  "method": {
+    "adapter": "nodes.csv (nodeid, isFraud) and transactions.csv (sourceNodeId, targetNodeId, value, time) mapped to MuleScope accounts and transfers; laundering label = isFraud.",
+    "amountScale": 4.4368,
+    "amountScaleFit": "Label-free: median transfer of the calibration graph matched to the median transfer of the engine reference data (seed 2029). Frozen for all graphs.",
+    "hoursPerStep": 24,
+    "missingFields": "No bank, account age, cash channel or merchant type in the source: one bank for all accounts (cross-bank rule R3 cannot fire), age fixed at 1000 days (new-account rule R5 cannot fire), no ATM/off-ramp (R7 cannot fire).",
+    "groups": "Approximate typology groups = connected components of laundering accounts over laundering-to-laundering transfers (size >= 2).",
+    "engine": "Unchanged rules and unchanged GraphSAGE weights (trained only on MuleScope synthetic graphs); no retraining, no rule edits."
+  },
+  "calibration": {
+    "dataset": "AMLSim 20K · 200 cycles",
+    "threshold": 5,
+    "f1OnCalibration": 0,
+    "grid": "5..95 step 5",
+    "note": "Threshold picked by best F1 on the calibration graph only, then applied unchanged to the test graphs."
+  },
+  "sensitivity": {
+    "dataset": "AMLSim 20K · 200 cycles",
+    "note": "Calibration graph only; not used for the test numbers. Firing = share of laundering / normal accounts where a reason code fires. Any F1 gain at very large scales comes from tiny AMLSim amounts landing in the structuring band (R4) by coincidence, not from a real typology match.",
+    "rows": [
+      {
+        "amountScale": 1,
+        "averagePrecision": 0.0473,
+        "bestThreshold": 5,
+        "bestF1": 0,
+        "precision": 0,
+        "recall": 0,
+        "firing": "R1 1.4%/0.2%"
+      },
+      {
+        "amountScale": 4.44,
+        "averagePrecision": 0.0473,
+        "bestThreshold": 5,
+        "bestF1": 0,
+        "precision": 0,
+        "recall": 0,
+        "firing": "R1 1.4%/0.2%"
+      },
+      {
+        "amountScale": 20,
+        "averagePrecision": 0.0514,
+        "bestThreshold": 20,
+        "bestF1": 0.0063,
+        "precision": 1,
+        "recall": 0.0032,
+        "firing": "R1 1.4%/0.2%, R2 0.3%/0.0%"
+      },
+      {
+        "amountScale": 100,
+        "averagePrecision": 0.0484,
+        "bestThreshold": 10,
+        "bestF1": 0.0661,
+        "precision": 0.0628,
+        "recall": 0.0698,
+        "firing": "R1 1.4%/0.2%, R2 0.3%/0.0%, R4 9.0%/5.2%"
+      },
+      {
+        "amountScale": 200,
+        "averagePrecision": 0.0495,
+        "bestThreshold": 10,
+        "bestF1": 0.0786,
+        "precision": 0.0759,
+        "recall": 0.0815,
+        "firing": "R1 1.4%/0.2%, R2 0.3%/0.0%, R4 10.5%/5.0%"
+      },
+      {
+        "amountScale": 1000,
+        "averagePrecision": 0.0473,
+        "bestThreshold": 5,
+        "bestF1": 0,
+        "precision": 0,
+        "recall": 0,
+        "firing": "R1 1.4%/0.2%, R2 0.3%/0.0%"
+      },
+      {
+        "amountScale": 3000,
+        "averagePrecision": 0.104,
+        "bestThreshold": 10,
+        "bestF1": 0.1132,
+        "precision": 0.9194,
+        "recall": 0.0603,
+        "firing": "R1 1.4%/0.2%, R2 0.3%/0.0%, R4 6.2%/0.0%"
+      }
+    ]
+  },
+  "datasets": [
+    {
+      "name": "AMLSim 20K · 200 cycles",
+      "dir": "20K_cycle200",
+      "role": "calibration",
+      "accounts": 20000,
+      "transactions": 117805,
+      "laundering": 945,
+      "groups": 5,
+      "rules": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 0,
+          "fn": 945,
+          "flagged": 0,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "groupsHit": 0,
+        "averagePrecision": 0.0473,
+        "legacyBaseline": {
+          "precision": 0.1886,
+          "recall": 0.1926,
+          "f1": 0.1906,
+          "flagged": 965
+        },
+        "reasonRates": [
+          {
+            "code": "R1",
+            "laundering": 0.0138,
+            "normal": 0.0016
+          }
+        ],
+        "atCalibrated": {
+          "threshold": 5,
+          "tp": 0,
+          "fp": 5,
+          "fn": 945,
+          "flagged": 5,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        }
+      },
+      "profile": [
+        {
+          "feature": "inCnt",
+          "laundering": 14.673,
+          "normal": 5.4547
+        },
+        {
+          "feature": "outCnt",
+          "laundering": 11.381,
+          "normal": 5.6179
+        },
+        {
+          "feature": "uniqIn",
+          "laundering": 13.0339,
+          "normal": 5.4547
+        },
+        {
+          "feature": "uniqOut",
+          "laundering": 9.7418,
+          "normal": 5.6179
+        },
+        {
+          "feature": "passRatio",
+          "laundering": 0.7706,
+          "normal": 0.8914
+        },
+        {
+          "feature": "fast24",
+          "laundering": 0.0755,
+          "normal": 0.0347
+        },
+        {
+          "feature": "medianIn",
+          "laundering": 949.218,
+          "normal": 1191.3018
+        },
+        {
+          "feature": "medianOut",
+          "laundering": 1120.4116,
+          "normal": 1240.8628
+        },
+        {
+          "feature": "inCycle",
+          "laundering": 0,
+          "normal": 0
+        }
+      ],
+      "baseRate": 0.0473,
+      "gnnBlend": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 20,
+          "fn": 945,
+          "flagged": 20,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "averagePrecision": 0.0473,
+        "gnnOnlyAveragePrecision": 0.0508
+      }
+    },
+    {
+      "name": "AMLSim 20K · 200 fan-in",
+      "dir": "20K_fanin200",
+      "role": "test",
+      "accounts": 20000,
+      "transactions": 118250,
+      "laundering": 954,
+      "groups": 4,
+      "rules": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 0,
+          "fn": 954,
+          "flagged": 0,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "groupsHit": 0,
+        "averagePrecision": 0.0477,
+        "legacyBaseline": {
+          "precision": 0.1704,
+          "recall": 0.1656,
+          "f1": 0.168,
+          "flagged": 927
+        },
+        "reasonRates": [
+          {
+            "code": "R1",
+            "laundering": 0.0073,
+            "normal": 0.0018
+          }
+        ],
+        "atCalibrated": {
+          "threshold": 5,
+          "tp": 0,
+          "fp": 1,
+          "fn": 954,
+          "flagged": 1,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        }
+      },
+      "profile": [
+        {
+          "feature": "inCnt",
+          "laundering": 13.8449,
+          "normal": 5.5152
+        },
+        {
+          "feature": "outCnt",
+          "laundering": 10.7296,
+          "normal": 5.6712
+        },
+        {
+          "feature": "uniqIn",
+          "laundering": 12.0325,
+          "normal": 5.5152
+        },
+        {
+          "feature": "uniqOut",
+          "laundering": 8.9172,
+          "normal": 5.6712
+        },
+        {
+          "feature": "passRatio",
+          "laundering": 0.7778,
+          "normal": 0.8924
+        },
+        {
+          "feature": "fast24",
+          "laundering": 0.0671,
+          "normal": 0.036
+        },
+        {
+          "feature": "medianIn",
+          "laundering": 1028.9429,
+          "normal": 1188.6895
+        },
+        {
+          "feature": "medianOut",
+          "laundering": 1117.9644,
+          "normal": 1241.5599
+        },
+        {
+          "feature": "inCycle",
+          "laundering": 0,
+          "normal": 0
+        }
+      ],
+      "baseRate": 0.0477,
+      "gnnBlend": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 20,
+          "fn": 954,
+          "flagged": 20,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "averagePrecision": 0.0477,
+        "gnnOnlyAveragePrecision": 0.0461
+      }
+    },
+    {
+      "name": "AMLSim 20K · 200 fan-in + 200 cycles",
+      "dir": "20K_fanin200cycle200",
+      "role": "test",
+      "accounts": 20000,
+      "transactions": 120558,
+      "laundering": 1804,
+      "groups": 1,
+      "rules": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1804,
+          "flagged": 0,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "groupsHit": 0,
+        "averagePrecision": 0.0902,
+        "legacyBaseline": {
+          "precision": 0.3141,
+          "recall": 0.1746,
+          "f1": 0.2244,
+          "flagged": 1003
+        },
+        "reasonRates": [
+          {
+            "code": "R1",
+            "laundering": 0.0072,
+            "normal": 0.0015
+          }
+        ],
+        "atCalibrated": {
+          "threshold": 5,
+          "tp": 0,
+          "fp": 4,
+          "fn": 1804,
+          "flagged": 4,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        }
+      },
+      "profile": [
+        {
+          "feature": "inCnt",
+          "laundering": 13.4562,
+          "normal": 5.2914
+        },
+        {
+          "feature": "outCnt",
+          "laundering": 10.7799,
+          "normal": 5.5568
+        },
+        {
+          "feature": "uniqIn",
+          "laundering": 11.6729,
+          "normal": 5.2914
+        },
+        {
+          "feature": "uniqOut",
+          "laundering": 8.9967,
+          "normal": 5.5568
+        },
+        {
+          "feature": "passRatio",
+          "laundering": 0.7828,
+          "normal": 0.8944
+        },
+        {
+          "feature": "fast24",
+          "laundering": 0.0688,
+          "normal": 0.0347
+        },
+        {
+          "feature": "medianIn",
+          "laundering": 992.4171,
+          "normal": 1191.3988
+        },
+        {
+          "feature": "medianOut",
+          "laundering": 1122.9861,
+          "normal": 1239.5942
+        },
+        {
+          "feature": "inCycle",
+          "laundering": 0,
+          "normal": 0
+        }
+      ],
+      "baseRate": 0.0902,
+      "gnnBlend": {
+        "at50": {
+          "threshold": 50,
+          "tp": 0,
+          "fp": 20,
+          "fn": 1804,
+          "flagged": 20,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0
+        },
+        "averagePrecision": 0.0902,
+        "gnnOnlyAveragePrecision": 0.0904
+      }
+    }
+  ],
+  "summary": {
+    "testMeanF1At50": 0,
+    "testMeanF1Calibrated": 0,
+    "testMeanAveragePrecision": 0.069,
+    "testMeanBaseRate": 0.0689,
+    "testMeanGnnBlendF1": 0
+  },
+  "featureDrift": {
+    "reference": "MuleScope synthetic seed 2029",
+    "external": "AMLSim 20K fan-in + cycles",
+    "top": [
+      {
+        "feature": "crossShare",
+        "reference": 0.7689,
+        "external": 0,
+        "smd": -3.716
+      },
+      {
+        "feature": "largeIn",
+        "reference": 0.2627,
+        "external": 0,
+        "smd": -3.257
+      },
+      {
+        "feature": "velocity",
+        "reference": 0.742,
+        "external": 0.585,
+        "smd": -2.885
+      },
+      {
+        "feature": "inAmt",
+        "reference": 0.7491,
+        "external": 0.568,
+        "smd": -2.541
+      },
+      {
+        "feature": "medianIn",
+        "reference": 0.7677,
+        "external": 0.578,
+        "smd": -1.964
+      },
+      {
+        "feature": "outCnt",
+        "reference": 0.4841,
+        "external": 0.3026,
+        "smd": -1.598
+      },
+      {
+        "feature": "outAmt",
+        "reference": 0.7181,
+        "external": 0.5719,
+        "smd": -1.368
+      },
+      {
+        "feature": "medianDwell",
+        "reference": 0.7061,
+        "external": 0.9083,
+        "smd": 1.096
+      }
+    ]
+  },
+  "published": [
+    {
+      "model": "Multi-GIN+EU",
+      "dataset": "AMLworld HI-Small",
+      "f1": 64.79,
+      "level": "transaction",
+      "source": "Egressy et al., AAAI 2024 (arXiv 2306.11586)",
+      "verified": false
+    },
+    {
+      "model": "Multi-PNA+EU",
+      "dataset": "AMLworld HI-Small",
+      "f1": 68.16,
+      "level": "transaction",
+      "source": "Egressy et al., AAAI 2024 (arXiv 2306.11586)",
+      "verified": false
+    }
+  ],
+  "publishedNote": "Reference figures from the cited paper, entered from the publication; arxiv.org was not reachable from the build environment, so re-check them against the paper table before quoting. They are supervised models trained on AMLworld and scored per transaction; MuleScope here is untrained on AMLSim and scored per account on a different simulator. Not a like-for-like comparison.",
+  "note": "Account-level metrics on IBM AMLSim samples with unchanged rules and GNN. Threshold calibrated on the cycles graph only. Published Multi-GNN figures use different data (AMLworld), transaction-level labels and supervised training, so they are context, not a head-to-head.",
+  "runtimeSeconds": 14.2
+}

@@ -366,3 +366,11 @@ code { font-family: var(--mono); }
 .freeze-reasons { margin: 4px 0 4px 14px; padding: 0; color: var(--muted); } .freeze-why { color: var(--muted); margin: 4px 0 0; }
 .redteam-chart { width: 100%; height: auto; margin-top: 8px; }
 .redteam-chart text { fill: var(--muted); font: 10px var(--mono); }
+.external-sub { margin-top: 10px; font: 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #8b93a7); }
+.external-note { margin-top: 8px; font-size: 11px; line-height: 1.45; color: var(--muted, #8b93a7); }
+.external-dim { color: var(--muted, #8b93a7); }
+.external-table .external-pub td { color: var(--muted, #8b93a7); }
+.external-table .external-calib td { color: #e5a54b; }
+.external-table th, .external-table td { padding: 4px 6px; border-bottom: 1px solid var(--line, #232a36); text-align: right; }
+.external-table th:first-child, .external-table td:first-child { text-align: left; }
+.external-empty { color: var(--muted, #8b93a7); font-size: 11px; }

@@ -17,7 +17,7 @@
   const S = {
     seed: 2029, th: 50, scope: 'consortium', view: 'risk', model: 'gnn', models: null,
     data: null, res: null, other: null, selected: null, focus: null, focusLabel: '',
-    pulse: new Map(), injectCount: 0, motion: !reduceMotion, hover: null,
+    pulse: new Map(), injectCount: 0, motion: !reduceMotion, magnet: !reduceMotion, hover: null,
   };
 
   // ---------- data / scoring ----------
@@ -140,8 +140,46 @@
   }
   function drawR(n, isF) { return isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42; }
 
+  // magnetic cursor: purely visual per-node offsets (mx, my) on a damped spring; base layout positions are never changed
+  const MAG = { sx: 0, sy: 0, on: false, R: 140, MAX: 20 };
+  function magnetStep() {
+    const k = transform.k, active = S.magnet && MAG.on;
+    const wx = (MAG.sx - W / 2 - transform.x) / k, wy = (MAG.sy - H / 2 - transform.y) / k;
+    const pulled = [];
+    for (const n of nodes) {
+      let tx = 0, ty = 0;
+      if (active) {
+        const dx = (wx - n.x) * k, dy = (wy - n.y) * k, d = Math.hypot(dx, dy);
+        if (d < MAG.R && d > 0.5) {
+          const fall = 1 - d / MAG.R;
+          const pull = Math.min(MAG.MAX * fall * fall, d * 0.45);
+          tx = (dx / d) * pull / k; ty = (dy / d) * pull / k;
+          pulled.push({ n, d });
+        }
+      }
+      if (n.mx === undefined) { n.mx = n.my = n.vx2 = n.vy2 = 0; }
+      if (!tx && !ty && !n.mx && !n.my && !n.vx2 && !n.vy2) continue;
+      n.vx2 = (n.vx2 + (tx - n.mx) * 0.14) * 0.74;
+      n.vy2 = (n.vy2 + (ty - n.my) * 0.14) * 0.74;
+      n.mx += n.vx2; n.my += n.vy2;
+      if (!tx && !ty && Math.abs(n.mx) + Math.abs(n.vx2) + Math.abs(n.my) + Math.abs(n.vy2) < 0.01 / k) n.mx = n.my = n.vx2 = n.vy2 = 0;
+    }
+    pulled.sort((a, b) => a.d - b.d);
+    return active ? { wx, wy, near: pulled.slice(0, 6) } : null;
+  }
+  function findRendered(x, y, rad) {
+    let best = null, bd = rad * rad;
+    for (const n of nodes) { const dx = n.x + (n.mx || 0) - x, dy = n.y + (n.my || 0) - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
+    return best;
+  }
   function draw() {
     const now = performance.now();
+    const mag = magnetStep();
+    for (const n of nodes) if (n.mx) { n.x += n.mx; n.y += n.my; }
+    try { drawFrame(now, mag); } finally { for (const n of nodes) if (n.mx) { n.x -= n.mx; n.y -= n.my; } }
+    requestAnimationFrame(draw);
+  }
+  function drawFrame(now, mag) {
     if (S.motion) dash = (dash + 0.6) % 1000;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -274,6 +312,19 @@
     }
     ctx.globalAlpha = 1;
 
+    // magnet halo and tethers to the closest pulled nodes, tinted by risk state
+    if (mag && mag.near.length) {
+      const g = ctx.createRadialGradient(mag.wx, mag.wy, 0, mag.wx, mag.wy, MAG.R / k);
+      g.addColorStop(0, 'rgba(76,194,230,0.07)'); g.addColorStop(1, 'rgba(76,194,230,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mag.wx, mag.wy, MAG.R / k, 0, Math.PI * 2); ctx.fill();
+      for (const { n, d } of mag.near) {
+        const sc = S.res.scores.get(n.id).score;
+        const col = flagged.has(n.id) ? '255,90,105' : sc >= S.th - 15 ? '214,160,80' : '120,140,170';
+        ctx.beginPath(); ctx.moveTo(mag.wx, mag.wy); ctx.lineTo(n.x, n.y);
+        ctx.strokeStyle = `rgba(${col},${(0.5 * (1 - d / MAG.R)).toFixed(3)})`; ctx.lineWidth = 0.6 / k; ctx.stroke();
+      }
+    }
+
     // cluster halos: one hairline circle per multi-account cluster
     const halos = [];
     for (const c of S.res.clusters) {
@@ -304,7 +355,12 @@
       const show = S.selected === n.id || (focus && focus.has(n.id) && (isF || k > 1.3)) || (!focus && k > 2.2 && isF) || (!focus && k > 1.4 && s.f.hub && n.r > 6.5);
       if (!show) continue;
       ctx.fillStyle = s.f.hub && !isF ? 'rgba(143,230,240,0.85)' : 'rgba(217,222,232,0.92)';
-      ctx.fillText(n.id + (isF ? ` · ${s.score}` : ''), n.x + drawR(n, isF) + 4 / k, n.y);
+      const txt = n.id + (isF ? ` · ${s.score}` : '');
+      const tw = ctx.measureText(txt).width, off = drawR(n, isF) + 4 / k;
+      const flip = W / 2 + transform.x + (n.x + off + tw) * k > W - 12;
+      ctx.textAlign = flip ? 'right' : 'left';
+      ctx.fillText(txt, flip ? n.x - off : n.x + off, n.y);
+      ctx.textAlign = 'left';
     }
 
     // cluster tags (screen space so they stay crisp at any zoom)
@@ -319,7 +375,6 @@
       ctx.strokeStyle = h.col; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.strokeRect(sx - w / 2 + 0.5, sy - 15.5, w - 1, 13); ctx.globalAlpha = 1;
       ctx.fillStyle = h.col; ctx.textBaseline = 'middle'; ctx.fillText(label, sx - w / 2 + 5, sy - 9);
     }
-    requestAnimationFrame(draw);
   }
 
   // hover tooltip
@@ -329,7 +384,8 @@
     const r = canvas.getBoundingClientRect();
     const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
     const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
-    const n = ev.buttons ? null : sim.find(x, y, 10 / transform.k);
+    MAG.sx = ev.clientX - r.left; MAG.sy = ev.clientY - r.top; MAG.on = !ev.buttons;
+    const n = ev.buttons ? null : findRendered(x, y, 10 / transform.k);
     S.hover = n ? n.id : null;
     if (!n) { tip.hidden = true; return; }
     const s = S.res.scores.get(n.id), a = n.a, f = s.f;
@@ -347,7 +403,8 @@
     tip.style.left = Math.min(px, W - tip.offsetWidth - 8) + 'px';
     tip.style.top = Math.min(py, H - tip.offsetHeight - 8) + 'px';
   });
-  canvas.addEventListener('mouseleave', () => { tip.hidden = true; S.hover = null; });
+  canvas.addEventListener('mouseleave', () => { tip.hidden = true; S.hover = null; MAG.on = false; });
+  canvas.addEventListener('mousedown', () => { MAG.on = false; });
 
   // ---------- timeline dock: hourly value, value through alerts, cluster first-seen markers ----------
   const tl = $('#timeline'), tctx = tl.getContext('2d');
@@ -433,7 +490,8 @@
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
-    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Flow pulses: on · <b>${n}</b> edges` : 'Flow pulses: paused'}</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
+    $('#graphTools').innerHTML = `<button class="tag ${S.motion ? 'on' : ''}" id="motionBtn" title="Pause or resume animation (also respects reduced-motion settings)">${S.motion ? `Flow pulses: on · <b>${n}</b> edges` : 'Flow pulses: paused'}</button><button class="tag ${S.magnet ? 'on' : ''}" id="magnetBtn" title="Nearby nodes drift toward the cursor (visual only)">Magnet: ${S.magnet ? 'on' : 'off'}</button><button class="tag" id="fitBtn" title="Fit graph to view">Fit</button>`;
+    $('#magnetBtn').onclick = () => { S.magnet = !S.magnet; renderTools(); };
     $('#motionBtn').onclick = () => { S.motion = !S.motion; document.body.classList.toggle('reduce', !S.motion); renderTools(); };
     $('#fitBtn').onclick = () => fitTo(S.focus ? [...S.focus].map((id) => nodeById.get(id)).filter(Boolean) : nodes);
   }
@@ -454,7 +512,7 @@
     const r = canvas.getBoundingClientRect();
     const x = (ev.clientX - r.left - W / 2 - transform.x) / transform.k;
     const y = (ev.clientY - r.top - H / 2 - transform.y) / transform.k;
-    const n = sim.find(x, y, 14 / transform.k);
+    const n = findRendered(x, y, 14 / transform.k);
     if (n) selectAccount(n.id, true);
     else if (S.focus) clearFocus();
   });
@@ -541,10 +599,11 @@
     $('#streamCount').textContent = rows.length;
     const daily = dailyFlow();
     const sev = (sc) => (sc >= 90 ? COLORS.red : sc >= 70 ? '#ff7a45' : COLORS.amber);
+    const SHORT = { G1: 'GNN', R1: 'Pass-through', R2: 'Fan-in/out', R3: 'Cross-bank', R4: 'Structuring', R5: 'New + velocity', R6: 'Circular', R7: 'Cash-out', R8: 'Risky links', H1: 'Legit hub' };
     $('#stream').innerHTML = rows.map((s) => {
       const top = s.reasons.find((r) => r.pts > 0);
       const c = sev(s.score);
-      return `<div class="srow${S.selected === s.id ? ' on' : ''}" data-id="${s.id}"><i class="sev" style="background:${c}"></i><div class="who"><b>${s.id}</b><small>${top ? top.code + ' · ' + E.REASONS[top.code].label : ''}</small></div>${spark(daily.get(s.id), c)}<span class="sc" style="color:${c}">${s.score}</span></div>`;
+      return `<div class="srow${S.selected === s.id ? ' on' : ''}" data-id="${s.id}"><i class="sev" style="background:${c}"></i><div class="who" title="${top ? E.REASONS[top.code].label : ''}"><b>${s.id}</b><small>${top ? top.code + ' · ' + (SHORT[top.code] || E.REASONS[top.code].label) : ''}</small></div>${spark(daily.get(s.id), c)}<span class="sc" style="color:${c}">${s.score}</span></div>`;
     }).join('') || '<p class="empty" style="padding:8px 12px">No alerts at this threshold.</p>';
     $$('#stream .srow').forEach((el) => (el.onclick = () => selectAccount(el.dataset.id)));
   }

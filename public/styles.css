@@ -257,3 +257,18 @@ code { font-family: var(--mono); }
   .center { height: 72vh; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* attack & defend split button */
+.split { position: relative; display: grid; grid-template-columns: 1fr 30px; gap: 0; }
+.split #inject { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split .caret { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 6px 0; }
+.split .menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: rgba(9, 12, 18, 0.98); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+.split .menu .mh { padding: 6px 10px; font: 500 9.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--line); }
+.split .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid rgba(26, 32, 44, 0.6); padding: 7px 10px; color: var(--text); cursor: pointer; }
+.split .menu button:hover, .split .menu button:focus { background: rgba(76, 194, 230, 0.07); outline: none; }
+.split .menu button b { display: flex; justify-content: space-between; font: 500 11px var(--mono); }
+.split .menu button b i { font-style: normal; font-size: 9.5px; letter-spacing: 0.08em; }
+.split .menu button small { display: block; color: var(--dim); font-size: 10.5px; margin-top: 2px; line-height: 1.35; }
+.toast.defend { border-color: rgba(61, 214, 140, 0.6); }
+.toast.defend b { color: #8ff0bf; }
+.toast .tline { font: 600 12px var(--mono); margin-bottom: 4px; }

@@ -264,6 +264,27 @@
       drawSet(false); drawSet(true);
     }
 
+    // scenario trails: bright comets along the edges a just-injected scenario created
+    if (S.trail && S.motion) {
+      const age = (now - S.trail.t0) / 1000;
+      if (age > 14) S.trail = null;
+      else {
+        const t = now / 1000, fade = age > 11 ? (14 - age) / 3 : 1;
+        ctx.beginPath();
+        for (const l of S.trail.links) {
+          const fwd = l.dirs.has(l.source.id);
+          const a = fwd ? l.source : l.target, b = fwd ? l.target : l.source;
+          for (let j = 0; j < 2; j++) {
+            const ph = (t * 0.9 + j * 0.5 + (l.amt % 97) / 97) % 1, ph0 = Math.max(0, ph - 0.12);
+            ctx.moveTo(a.x + (b.x - a.x) * ph0, a.y + (b.y - a.y) * ph0);
+            ctx.lineTo(a.x + (b.x - a.x) * ph, a.y + (b.y - a.y) * ph);
+          }
+        }
+        ctx.strokeStyle = S.trail.defend ? `rgba(110,240,180,${0.95 * fade})` : `rgba(255,140,150,${0.95 * fade})`;
+        ctx.lineWidth = 2.2 / k; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
+      }
+    }
+
     // timeline window: links with a transfer in the last 12 hours before the cursor light up
     if (S.tc != null) {
       const lo = S.tc - 12, hi = S.tc;
@@ -952,9 +973,58 @@
     }, 900);
   };
 
+  // ---------- attack & defend scenario presets ----------
+  const SC = window.MuleScenarios;
+  const menu = $('#injectMenu'), more = $('#injectMore');
+  const SHORTR = { G1: 'GNN', R1: 'Velocity pass-through', R2: 'Fan-in/out', R3: 'Cross-bank', R4: 'Structuring', R5: 'New-account velocity', R6: 'Circular flow', R7: 'Cash-out', R8: 'Risky links', H1: 'Legit hub' };
+  if (!SC) { more.hidden = true; $('#injectSplit').style.gridTemplateColumns = '1fr'; }
+  else {
+    menu.innerHTML = '<div class="mh">Attack &amp; defend scenarios</div>' + SC.LIST.map((p) => `<button role="menuitem" data-key="${p.key}"><b>${p.label}<i style="color:${p.key === 'payroll-spoof' ? COLORS.green : COLORS.red}">${p.key === 'payroll-spoof' ? 'DEFEND' : 'ATTACK'}</i></b><small>${p.short}</small></button>`).join('');
+    const setMenu = (open) => { menu.hidden = !open; more.setAttribute('aria-expanded', open); if (open) menu.querySelector('button').focus(); };
+    more.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
+    document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); more.focus(); } });
+    $$('#injectMenu button').forEach((b) => (b.onclick = () => { setMenu(false); runScenario(b.dataset.key); }));
+  }
+  function runScenario(key) {
+    S.injectCount++;
+    const r = SC.inject(S.data, key, S.seed * 131 + S.injectCount);
+    rescore(); buildGraph(false);
+    const ids = new Set(r.newIds);
+    const now = performance.now();
+    r.newIds.forEach((m) => S.pulse.set(m, now));
+    S.trail = { t0: now, defend: !r.expectFlag, links: links.filter((l) => ids.has(l.source.id || l.source) || ids.has(l.target.id || l.target)) };
+    renderAll();
+    const caught = r.newIds.filter((m) => S.res.flagged.has(m));
+    const ms = S.lastMs.toFixed(0);
+    let html;
+    if (r.expectFlag) {
+      const cnt = new Map();
+      for (const m of caught) for (const q of S.res.scores.get(m).reasons) if (q.pts > 0) cnt.set(q.code, (cnt.get(q.code) || 0) + 1);
+      const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => (c === 'G1' ? 'G1' : SHORTR[c] || c));
+      const cl = caught.length ? clusterOf(caught[0]) : null;
+      html = `<div class="tline">${caught.length ? `Detected in ${ms}ms · ${top.join(' + ')}` : `Missed in ${ms}ms`}</div><b>${r.label}:</b> ${caught.length}/${r.newIds.length} new accounts flagged${cl && cl.size > 1 ? ` as cluster ${cl.name}` : ''}.`;
+    } else {
+      const s = S.res.scores.get(r.focusId);
+      const h1 = s.reasons.find((q) => q.code === 'H1');
+      const okFlag = !S.res.flagged.has(r.focusId);
+      html = `<div class="tline">${okFlag ? `Not flagged in ${ms}ms · ${h1 ? 'H1 legit hub' : 'no mule signals'}` : `Flagged in ${ms}ms`}</div><b>${r.label}:</b> score ${s.score}/100 for a hub moving ${inrShort(s.f.inAmt + s.f.outAmt)} to ${s.f.uniqOut} payees. The legacy volume rule would raise an alert here.`;
+    }
+    toast(html, 7500, !r.expectFlag);
+    setTimeout(() => {
+      const fids = new Set(r.newIds);
+      if (r.expectFlag) { for (const m of r.newIds) for (const nb of adj.get(m) || []) { if (S.res.flagged.has(nb)) fids.add(nb); } }
+      else { for (const nb of adj.get(r.focusId) || []) { if (fids.size < 30) fids.add(nb); } }
+      S.selected = r.focusId;
+      setFocus([...fids], `${r.label}: ${r.expectFlag ? `${caught.length}/${r.newIds.length} caught` : S.res.flagged.has(r.focusId) ? 'flagged' : 'correctly not flagged'}`);
+      renderInspector(); showTab('inspect');
+    }, 900);
+  }
+
   let toastTimer;
-  function toast(html, ms = 4500) {
+  function toast(html, ms = 4500, defend = false) {
     const t = $('#toast');
+    t.classList.toggle('defend', defend);
     t.innerHTML = html; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }

@@ -25,14 +25,23 @@
     S.seed = seed; S.csv = null; S.injectCount = 0; S.trail = null;
     S.data = E.generate({ seed });
     S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
+    S.rt = null; rtSync();
     rescore();
     buildGraph(true);
     renderAll();
   }
+  // GNN weights for the active scoring mode (Hardened uses its own consortium model; a single bank keeps gnn-bank)
+  function gnnFor(scope) {
+    if (!S.models || S.model === 'rules') return null;
+    return window.MuleHardened ? window.MuleHardened.pickModel(S.models, S.model, scope).model : S.models[scope];
+  }
   function rescore() {
+    if (S.live) liveExit(true); // any rescoring control ends the live stream first
     const t0 = performance.now();
-    const useGnn = S.model === 'gnn' && S.models;
-    const opt = (scope) => (useGnn ? { gnn: S.models[scope] } : {});
+    const useGnn = S.model !== 'rules' && S.models;
+    const opt = (scope) => { const g = gnnFor(scope); return g ? { gnn: g } : {}; };
+    const note = document.getElementById('modelNote');
+    if (note) note.hidden = !(S.model === 'hardened' && S.scope === 'bank');
     S.res = E.run(S.data, S.th, S.scope, opt(S.scope));
     S.lastMs = performance.now() - t0;
     const otherScope = S.scope === 'bank' ? 'consortium' : 'bank';
@@ -104,9 +113,11 @@
     sim.alpha(0.4).restart();
   }
 
+  // live stream: an alert is what the stream raised (warm-up holds stay on the watchlist)
+  const isAlert = (s) => (S.live ? S.res.flagged.has(s.id) : s.score >= S.th);
   function nodeColor(n) {
     const s = S.res.scores.get(n.id);
-    const flagged = s.score >= S.th;
+    const flagged = isAlert(s);
     if (S.view === 'outcome') {
       const lab = n.a.label;
       if (lab && flagged) return COLORS.red;
@@ -122,13 +133,13 @@
   // ---------- renderer: recessed micro-nodes, cluster halos, flow pulses ----------
   let dash = 0, pulseEdges = [], pulseKey = '';
   function pickPulseEdges() {
-    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model + '|' + (S.bankView || '');
+    const key = S.res.flagged.size + '|' + S.scope + '|' + links.length + '|' + S.th + '|' + S.model + '|' + (S.bankView || '') + (S.live ? '|L' + S.live.T : '');
     if (key === pulseKey) return pulseEdges;
     pulseKey = key;
     const flagged = S.res.flagged, bankScope = S.scope === 'bank';
     const cand = [];
     for (const l of links) {
-      if (cutLink(l)) continue;
+      if (cutLink(l) || lvHide(l)) continue;
       const risky = flagged.has(l.source.id) && flagged.has(l.target.id);
       const fast = l.amt / l.n >= 10000;
       if (!(risky || (fast && l.cross))) continue;
@@ -141,6 +152,9 @@
   // privacy proof: what one bank sees on its own (other banks' accounts masked, links into them severed)
   const masked = (n) => S.bv && !S.bv.visibleIds.has(n.id);
   function cutLink(l) { return (S.scope === 'bank' && l.cross) || (S.bv && (masked(l.source) || masked(l.target))); }
+  // live stream: links and accounts not yet seen at the simulated clock stay hidden or dimmed
+  const lvHide = (l) => S.live && l.times[0] > S.live.t;
+  const lvUnseen = (n) => S.live && !S.live.isSeen(n.id);
   function drawR(n, isF) {
     const base = isF ? n.r * 0.85 + 1.6 : 0.8 + Math.max(0, n.r - 1.6) * 0.42;
     const k = transform.k;
@@ -253,7 +267,7 @@
     let best = null, bd = rad * rad;
     const proj = OR.on;
     for (const n of nodes) {
-      if (masked(n)) continue;
+      if (masked(n) || lvUnseen(n)) continue;
       const px = proj && n.px != null ? n.px : n.x + (n.mx || 0), py = proj && n.py != null ? n.py : n.y + (n.my || 0);
       const dx = px - x, dy = py - y, d = dx * dx + dy * dy;
       if (d < bd) { bd = d; best = n; }
@@ -291,7 +305,7 @@
       ctx.beginPath();
       for (const l of links) {
         if (side && !side(l)) continue;
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (focus && focus.has(l.source.id) && focus.has(l.target.id)) continue;
         if (flagged.has(l.source.id) && flagged.has(l.target.id)) continue;
         ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -306,7 +320,7 @@
       ctx.beginPath();
       for (const l of links) {
         const sev = S.bv ? (masked(l.source) !== masked(l.target)) && (flagged.has(l.source.id) || flagged.has(l.target.id)) : l.cross && flagged.has(l.source.id) && flagged.has(l.target.id);
-        if (sev) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
+        if (sev && !lvHide(l)) { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
       }
       ctx.setLineDash([3 / k, 5 / k]);
       ctx.strokeStyle = 'rgba(177,140,255,0.25)';
@@ -318,7 +332,7 @@
       ctx.beginPath();
       for (const l of links) {
         if (side && !side(l)) continue;
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (!(flagged.has(l.source.id) && flagged.has(l.target.id))) continue;
         if (focus && !(focus.has(l.source.id) && focus.has(l.target.id))) continue;
         ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y);
@@ -398,7 +412,7 @@
       ctx.beginPath();
       const hot = [];
       for (const l of links) {
-        if (cutLink(l)) continue;
+        if (cutLink(l) || lvHide(l)) continue;
         if (!active(l)) continue;
         if (flagged.has(l.source.id) && flagged.has(l.target.id)) hot.push(l);
         else { ctx.moveTo(l.source.x, l.source.y); ctx.lineTo(l.target.x, l.target.y); }
@@ -415,6 +429,7 @@
         ctx.globalAlpha = OR.on ? 0.16 * (n.pa || 1) : 0.16; ctx.beginPath(); ctx.arc(n.x, n.y, 0.9, 0, Math.PI * 2);
         ctx.strokeStyle = '#5b6578'; ctx.lineWidth = 0.5 / k; ctx.stroke(); continue;
       }
+      if (lvUnseen(n)) { ctx.globalAlpha = 0.12; ctx.beginPath(); ctx.arc(n.x, n.y, 0.8, 0, Math.PI * 2); ctx.fillStyle = '#3a4456'; ctx.fill(); continue; }
       const s = S.res.scores.get(n.id);
       const isF = flagged.has(n.id);
       const dim = focus && !focus.has(n.id);
@@ -595,7 +610,7 @@
     if (!n) { tip.hidden = true; return; }
     const s = S.res.scores.get(n.id), a = n.a, f = s.f;
     const c = S.res.flagged.has(n.id) ? clusterOf(n.id) : null;
-    const st = s.score >= S.th ? ['Alert', COLORS.red] : s.score >= S.th - 15 ? ['Watchlist', COLORS.amber] : ['Normal', COLORS.green];
+    const st = isAlert(s) ? ['Alert', COLORS.red] : s.score >= S.th - 15 ? ['Watchlist', COLORS.amber] : ['Normal', COLORS.green];
     const top = s.reasons.filter((q) => q.pts > 0).slice(0, 2);
     tip.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><b>${n.id}</b><b style="color:${st[1]}">${s.score} · ${st[0]}</b></div>
       <div class="k"><span>Bank</span><span>${E.BANK_BY_CODE[a.bank].name}</span></div>
@@ -707,6 +722,7 @@
     if (S.tc != null) {
       const x1 = pl + (S.tc / E.HOURS) * w, x0 = pl + (Math.max(0, S.tc - 12) / E.HOURS) * w;
       tctx.fillStyle = 'rgba(76,194,230,0.12)'; tctx.fillRect(x0, pt, x1 - x0, h);
+      if (S.live) { tctx.fillStyle = 'rgba(10,13,19,0.72)'; tctx.fillRect(x1, 0, TW - x1, TH); } // live: the future has not arrived yet
       tctx.fillStyle = '#4cc2e6'; tctx.fillRect(x1 - 0.5, pt - 4, 1.5, h + 6);
     }
     $('#tlCursor').textContent = S.tc != null ? `${when(Math.max(0, S.tc - 12))} → ${when(S.tc)}` : '';
@@ -725,6 +741,7 @@
   });
   function tlStop() { if (tlPlay) { cancelAnimationFrame(tlPlay); tlPlay = null; } $('#tlPlay').textContent = '▶ Replay'; }
   $('#tlPlay').onclick = () => {
+    if (S.live) liveExit();
     if (tlPlay) { tlStop(); return; }
     if (S.tc == null || S.tc >= E.HOURS) S.tc = 12;
     $('#tlPlay').textContent = '❚❚ Pause';
@@ -732,7 +749,166 @@
     const step = (now) => { const dt = (now - last) / 1000; last = now; tlSet(S.tc + dt * 24); if (S.tc >= E.HOURS) { tlStop(); return; } tlPlay = requestAnimationFrame(step); };
     tlPlay = requestAnimationFrame(step);
   };
-  $('#tlClear').onclick = () => { tlStop(); tlSet(null); };
+  $('#tlClear').onclick = () => { if (S.live) liveExit(); tlStop(); tlSet(null); };
+
+  // ---------- live stream: the 30 days replayed as production traffic, with investigator feedback ----------
+  // Every 6 simulated hours the unchanged engine re-scores the transactions seen so far (public/stream.js).
+  // The graph shows only accounts and links seen so far; exit restores the normal full-data view exactly.
+  const MS = window.MuleStream;
+  const LIVE_RATE = E.HOURS / 48; // simulated hours per second at 1x: 30 days in about 48 s
+  function fbStore() {
+    if (!S.fb || S.fbData !== S.data) { S.fb = new Map(); S.fbData = S.data; S.retuneUndo = null; }
+    return S.fb;
+  }
+  function retuneNow() {
+    if (!MS || !fbStore().size) return null;
+    return MS.retune({ labels: fbStore(), scores: S.res.scores, th: S.th });
+  }
+  function fbBlockHTML(id) {
+    if (!MS) return '';
+    const r = retuneNow();
+    return `<div class="fb-row"><span>Investigator review</span>${MS.fbButtons(id, fbStore().get(id))}</div>${MS.retuneHTML(r, S.retuneUndo)}`;
+  }
+  function liveStatsText() {
+    const L = S.live, st = L.stream.stats(L.t);
+    return `<b>${when(Math.min(L.t, L.stream.hours - 1 / 60))}</b> · ${st.txns.toLocaleString('en-IN')} txns · <b>${st.alerts}</b> alerts raised · ${st.active} active${st.held ? ` · ${st.held} held` : ''} · <b>${inrShort(st.money)}</b> flagged`;
+  }
+  function renderLiveFeed() {
+    const L = S.live; if (!L || !MS) return;
+    $('#streamCount').textContent = `live · ${L.stream.stats(L.t).alerts}`;
+    const box = $('#stream');
+    {
+      const evs = L.stream.eventsUntil(L.t).slice(-80).reverse();
+      box.innerHTML = `<div id="lvRetune">${MS.retuneHTML(retuneNow(), S.retuneUndo)}</div><div id="lvFeed">${evs.map((ev) => MS.eventHTML(ev, fbStore(), false)).join('')}</div>` +
+        (evs.length ? '' : '<p class="empty lv-empty" style="padding:8px 12px">Waiting for the first alert. Thin-history model alerts are held until the account has ' + L.stream.holdTxns + ' transfers.</p>');
+    }
+  }
+  function liveAppend(evs) {
+    const feed = $('#lvFeed'); if (!feed || !evs.length) return;
+    const e0 = $('#stream .lv-empty'); if (e0) e0.remove();
+    feed.insertAdjacentHTML('afterbegin', evs.slice().reverse().map((ev) => MS.eventHTML(ev, fbStore(), S.motion)).join(''));
+    while (feed.children.length > 80) feed.lastElementChild.remove();
+  }
+  function refreshFb(id) {
+    $$('#stream .lv-ev').forEach((row) => { if (row.dataset.id === id) { const fb = row.querySelector('.fb'); if (fb) fb.outerHTML = MS.fbButtons(id, fbStore().get(id)); } });
+    const rt = $('#lvRetune'); if (rt) rt.innerHTML = MS.retuneHTML(retuneNow(), S.retuneUndo);
+    const ib = $('#inspFb'); if (ib && S.selected) ib.innerHTML = fbBlockHTML(S.selected);
+  }
+  function setThreshold(v) {
+    const el = $('#th');
+    el.value = v;
+    el.dispatchEvent(new Event('input'));
+  }
+  function onFbClick(ev) {
+    const b = ev.target.closest('[data-fb], [data-retune]');
+    if (!b || !MS) return;
+    ev.stopPropagation();
+    if (b.dataset.fb) {
+      const id = b.dataset.id, s = S.res.scores.get(id);
+      MS.feedback(fbStore(), id, b.dataset.fb, { t: S.live ? S.live.t : null, score: s ? s.score : null });
+      refreshFb(id);
+      return;
+    }
+    if (b.dataset.retune === 'apply') {
+      const r = retuneNow();
+      if (!r || !r.ok) return;
+      S.retuneUndo = S.th; setThreshold(r.to);
+      toast(`<b>Threshold ${r.from} → ${r.to}</b> applied from investigator feedback. Undo restores ${r.from}.`);
+    } else if (b.dataset.retune === 'undo' && S.retuneUndo != null) {
+      const back = S.retuneUndo; S.retuneUndo = null; setThreshold(back);
+    }
+    refreshFb(S.selected);
+  }
+  $('#stream').addEventListener('click', (ev) => {
+    if (!S.live) return;
+    const go = ev.target.closest('[data-go]');
+    if (go) { selectAccount(go.dataset.go); return; }
+    onFbClick(ev);
+  });
+  $('#tab-inspect').addEventListener('click', onFbClick);
+
+  function liveApply(step) {
+    const L = S.live; if (!step || !L) return;
+    S.res = step.view; L.T = step.T; pulseKey = '';
+    if (S.motion && !reduceMotion) { const now = performance.now(); for (const ev of step.events) if (ev.type === 'alert') S.pulse.set(ev.id, now); }
+    liveAppend(step.events);
+    renderStrip(); renderGraphInfo(); tlCompute();
+    $('#streamCount').textContent = `live · ${L.stream.stats(L.t).alerts}`;
+  }
+  function liveUi() {
+    const L = S.live, on = !!L;
+    $('#tlLive').textContent = on ? '■ Exit live' : '● Live';
+    $('#tlLive').classList.toggle('on', on);
+    $('#liveCtl').hidden = !on;
+    $('#liveStats').hidden = !on;
+    for (const sel of ['#tlCursor', '#tlPlay', '#tlClear', '.dock-legend']) { const el = $(sel); if (el) el.hidden = on; }
+    if (!on) return;
+    $('#livePause').textContent = L.playing ? '❚❚ Pause' : (L.t >= L.stream.hours ? '↺ Restart' : '▶ Play');
+    $('#liveStep').disabled = L.playing || L.stream.done;
+    $$('#liveSpeed button').forEach((b) => b.classList.toggle('on', +b.dataset.sp === L.speed));
+  }
+  function liveTick(now) {
+    const L = S.live; if (!L) return;
+    const dt = Math.min(0.1, Math.max(0, (now - L.last) / 1000)); L.last = now;
+    const st = L.stream;
+    if (L.playing) {
+      const target = L.t + dt * LIVE_RATE * L.speed;
+      if (!st.done && st.times[st.computed] <= target) liveApply(st.next()); // at most one scoring run per frame
+      L.t = st.done ? Math.min(target, st.hours) : Math.min(target, st.times[st.computed] - 1e-6);
+      if (st.done && L.t >= st.hours) { L.playing = false; liveUi(); toast(`<b>End of window.</b> ${S.res.flagged.size} active alerts, the same as the full-data run. ${st.stats(L.t).alerts} alerts were raised along the way.`); }
+    }
+    S.tc = L.t; tlDraw();
+    const txt = liveStatsText();
+    if (txt !== L.txt) { L.txt = txt; $('#liveStats').innerHTML = txt; }
+    L.raf = requestAnimationFrame(liveTick);
+  }
+  function liveStart() {
+    if (!MS || S.live) return;
+    tlStop();
+    const useGnn = S.model !== 'rules' && S.models;
+    const stream = MS.create(E, S.data, { threshold: S.th, scope: S.scope, gnn: useGnn ? gnnFor(S.scope) : null, step: 6 });
+    const L = { stream, t: 0, T: 0, speed: S.live0speed || 1, playing: true, raf: null, last: performance.now(), txt: '',
+      saved: { res: S.res, tc: S.tc, th: S.th, selected: S.selected, focus: S.focus, focusLabel: S.focusLabel } };
+    L.isSeen = (id) => stream.seen(id, L.t);
+    S.live = L;
+    S.selected = null; S.focus = null; $('#focusbar').hidden = true; S.pulse.clear();
+    const first = stream.next();
+    L.t = first.T;
+    liveApply(first);
+    renderLiveFeed(); renderInspector(); renderLegend(); liveUi();
+    L.raf = requestAnimationFrame(liveTick);
+    toast('<b>Live stream.</b> The 30 days arrive as traffic; every 6 simulated hours the same engine re-scores what it has seen. Review alerts with Confirm mule or False alarm.', 6000);
+  }
+  function liveExit(silent) {
+    const L = S.live; if (!L) return;
+    cancelAnimationFrame(L.raf);
+    S.live = null; S.live0speed = L.speed;
+    S.res = L.saved.res; S.tc = L.saved.tc;
+    S.pulse.clear(); pulseKey = '';
+    liveUi();
+    if (silent) return; // a rescoring control (new data, scope, model, injection) takes over from here
+    S.selected = L.saved.selected; S.focus = L.saved.focus; S.focusLabel = L.saved.focusLabel;
+    $('#focusbar').hidden = !S.focus; if (S.focus) $('#focusLabel').textContent = S.focusLabel;
+    if (S.th !== L.saved.th) { rescore(); renderAll(); relayout(); } else renderAll();
+  }
+  function liveThreshold() {
+    const L = S.live; if (!L) return;
+    liveApply(L.stream.setThreshold(S.th));
+    renderLegend(); refreshFb(S.selected);
+  }
+  if (MS && $('#tlLive')) {
+    $('#tlLive').onclick = () => (S.live ? liveExit() : liveStart());
+    $('#livePause').onclick = () => {
+      const L = S.live; if (!L) return;
+      if (!L.playing && L.t >= L.stream.hours) { liveExit(); liveStart(); return; }
+      L.playing = !L.playing; L.last = performance.now(); liveUi();
+    };
+    $('#liveStep').onclick = () => {
+      const L = S.live; if (!L || L.playing || L.stream.done) return;
+      const r = L.stream.next(); L.t = r.T; liveApply(r); liveUi();
+    };
+    $$('#liveSpeed button').forEach((b) => (b.onclick = () => { if (S.live) { S.live.speed = +b.dataset.sp; liveUi(); } }));
+  } else if ($('#tlLive')) $('#tlLive').hidden = true;
 
   function renderTools() {
     const n = S.motion ? pickPulseEdges().length : 0;
@@ -841,7 +1017,7 @@
       ['False positives', S.data.unlabeled ? '–' : m.fp],
       ['Cross-bank transfers ≥ ₹10k', crossHi.toLocaleString('en-IN')],
       ['Visibility', S.scope === 'bank' ? 'single bank' : 'consortium'],
-      ['Model', S.model === 'gnn' && S.models ? 'rules + GraphSAGE' : 'rules'],
+      ['Model', !S.models || S.model === 'rules' ? 'rules' : S.model === 'hardened' && S.scope !== 'bank' ? 'rules + hardened GraphSAGE' : 'rules + GraphSAGE'],
       ['Scored in', S.lastMs.toFixed(0) + ' ms'],
     ];
     const one = cells.map(([k, v, c]) => `<span class="${c || ''}">${k}<b>${v}</b></span>`).join('');
@@ -866,6 +1042,7 @@
     return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="0,${h - 1} ${pts} ${w},${h - 1}" fill="${color}18" stroke="none"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1"/></svg>`;
   }
   function renderStream() {
+    if (S.live) { renderLiveFeed(); return; }
     const rows = [...S.res.flagged].map((id) => S.res.scores.get(id)).sort((a, b) => b.score - a.score);
     $('#streamCount').textContent = rows.length;
     const daily = dailyFlow();
@@ -899,7 +1076,7 @@
 
   function renderLegend() {
     const rows = S.view === 'risk'
-      ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
+      ? [['#ff2d55', `Flagged (score ≥ ${S.th})`], ['#8a6a3a', S.live ? 'Watchlist or held (thin history)' : 'Watchlist (within 15)'], [COLORS.slate, 'Normal'], ['ring', 'Legit hub profile (merchant / payroll)']]
       : [[COLORS.red, 'True positive (planted mule caught)'], [COLORS.amber, 'False positive'], [COLORS.violet, 'Missed mule'], [COLORS.slate, 'True negative'], ['ring', 'Legit hub profile']];
     let html = rows.map(([c, t]) => `<div><i class="${c === 'ring' ? 'ring' : ''}" style="${c === 'ring' ? '' : 'background:' + c}"></i>${t}</div>`).join('');
     if (S.bv) html += `<div><i style="background:transparent;border:1px solid #5b6578"></i>Account at another bank (masked)</div><div><i style="background:transparent;border-top:2px dashed #b18cff;border-radius:0;height:0"></i>Transfer into another bank (severed)</div>`;
@@ -926,7 +1103,7 @@
     const m = S.res.metrics, b = S.res.baseline;
     const bank = S.scope === 'bank' ? S.res : S.other, cons = S.scope === 'bank' ? S.other : S.res;
     const fpReduction = b.fp ? 1 - m.fp / b.fp : 0;
-    const gm = S.alt ? (S.model === 'gnn' ? m : S.alt.metrics) : null, rm = S.alt ? (S.model === 'gnn' ? S.alt.metrics : m) : null;
+    const gm = S.alt ? (S.model !== 'rules' ? m : S.alt.metrics) : null, rm = S.alt ? (S.model !== 'rules' ? S.alt.metrics : m) : null;
     $('#tab-metrics').innerHTML = `
       ${box('quality', 'Detection quality', 'vs planted ground truth', `
       <div class="kpis">
@@ -960,7 +1137,7 @@
       <div class="callout">Each bank sees only its own book. Loops and hops that cross banks stay invisible until banks join the graph on <b>pseudonymous account tokens</b>, with no raw customer data shared.</div>`)}
       ${S.alt ? box('gnn', 'Rules vs + graph neural network', `recall ${pct(rm.recall)} → ${pct(gm.recall)}`, `
       <table class="compare">
-        <tr><th></th><th>Rules only</th><th>Rules + GNN</th></tr>
+        <tr><th></th><th>Rules only</th><th>${S.model === 'hardened' && S.scope !== 'bank' ? 'Rules + hardened' : 'Rules + GNN'}</th></tr>
         <tr><td>Recall</td><td>${pct(rm.recall)}</td><td class="us">${pct(gm.recall)}</td></tr>
         <tr><td>Precision</td><td>${pct(rm.precision)}</td><td class="us">${pct(gm.precision)}</td></tr>
         <tr><td>False positives</td><td>${rm.fp}</td><td class="us">${gm.fp}</td></tr>
@@ -971,6 +1148,7 @@
     `;
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
+    if (window.MuleROI && S.roi) window.MuleROI.wire($('#tab-metrics'), S.roi, roiMeasured());
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
   }
 
@@ -1007,6 +1185,11 @@
         <div class="callout">We attacked our own detector: mules split payments, wait longer between hops, mix in normal spending, and do all of it at once. Rules and the standard model break under slow and combined tactics. A <b>hardened GraphSAGE</b>, trained on evasive mules from separate training datasets, keeps recall at ${pct(lv.hardened.recall)} with precision ${pct(lv.hardened.precision)}. Tested on ${rt.nSeeds} unseen datasets.</div>
         ${window.MuleRedteam.toHTML(rt)}`);
     }
+    const hz = hardenedCompare();
+    if (hz) {
+      const rtd = S.data.redteam && S.data.redteam.level > 0 ? S.data.redteam : null;
+      out += box('hardened', 'Default vs Hardened', rtd ? `red team L${rtd.level}: ${window.MuleHardened.headline(hz)}` : 'live on this data', window.MuleHardened.toHTML(hz, { redteam: rtd, current: S.model }));
+    }
     const xt = S.ext && S.ext.external_trained;
     if (xt && window.MuleExternal) {
       const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model));
@@ -1015,7 +1198,26 @@
         <div class="callout">Our rules are tuned to Indian mule patterns, so on IBM's public AMLSim data they score F1 0% untrained. Retrained on IBM's own graphs, the same pipeline (gradient-boosted trees + GraphSAGE) reaches <b>F1 ${pct(ens.f1)}</b> with precision ${pct(ens.precision)} in 5-fold cross-validation, against ${pct(leg.f1)} for the volume rule. Trained only on cycle laundering, it still catches an unseen fan-in pattern at <b>F1 ${pct(ut.f1)}</b>. The lesson: calibrate per bank on its own labels.</div>
         ${window.MuleExternal.trainedHTML(xt, S.ext.external)}`);
     }
+    if (window.MuleROI) {
+      try { out += box('roi', 'Impact & compliance', 'estimates · Indian regulatory fit', window.MuleROI.panelHTML(S.roi = S.roi || {}, roiMeasured(), S.scope)); } catch (err) { console.error(err); }
+    }
     return out;
+  }
+  function roiMeasured() {
+    const r = S.res, live = r && !S.data.unlabeled && r.baseline && r.baseline.fp > 0;
+    return window.MuleROI.measuredFrom({ cashout: S.ext && S.ext.cashout, fpOurs: live ? r.metrics.fp : undefined, fpLegacy: live ? r.baseline.fp : undefined, fpLabel: S.csv ? 'imported file' : `seed ${S.seed}` });
+  }
+  // Rules, Rules + GNN and Hardened on the current data (consortium view), reusing runs rescore() already made
+  function hardenedCompare() {
+    if (!window.MuleHardened || !S.models || !S.models.hardened || !S.data || S.data.unlabeled) return null;
+    const k = S.data.txns.length + '|' + S.data.rings.length + '|' + S.th;
+    if (S.hz && S.hz.data === S.data && S.hz.k === k) return S.hz.cmp;
+    const known = {};
+    if (S.scope === 'consortium') { known[S.model] = S.res; if (S.alt) known[S.model === 'rules' ? 'gnn' : 'rules'] = S.alt; }
+    let cmp = null;
+    try { cmp = window.MuleHardened.compare(E, S.data, S.models, S.th, known); } catch (err) { console.error(err); }
+    S.hz = { data: S.data, k, cmp };
+    return cmp;
   }
   function openAppeal(id) {
     const fr = freezeResult();
@@ -1043,7 +1245,7 @@
   // one-click FIU / SAR draft for an account or a cluster (built from the current graph state only)
   function openSar(ids, clusterName) {
     try {
-      const report = window.MuleSAR.build({ data: S.data, result: S.res, engine: E, ids, clusterName, scope: S.scope, model: S.model });
+      const report = window.MuleSAR.build({ data: S.data, result: S.res, engine: E, ids, clusterName, scope: S.scope, model: S.model === 'hardened' ? 'gnn' : S.model });
       window.MuleSAR.open(report);
     } catch (err) { console.error(err); toast('The SAR draft could not be built for this selection.'); }
   }
@@ -1081,7 +1283,7 @@
       <h2>Accounts and reasons</h2><table><tr><th>Account</th><th>Bank</th><th>Likely role</th><th>Age</th><th class="n">Score</th><th>Top reasons</th></tr>${rows}</table>
       <h2>Money trail inside the network${inside.length > 60 ? ` (first 60 of ${inside.length})` : ''}</h2><table><tr><th>When</th><th>From</th><th></th><th>To</th><th class="n">Amount</th></tr>${trail}</table>
       <h2>Suggested next steps</h2><ol><li>Place a debit hold on the highest-scoring accounts pending review at each bank listed.</li><li>Request KYC and device records for the collector and cash-out accounts from ${esc(banks.join(', '))}.</li><li>Trace the ${new Set(entering.map((x) => x.src)).size} paying accounts as possible victims and contact them.</li><li>Prepare a suspicious transaction report with this file attached.</li></ol>
-      <div class="note">All accounts and transactions are synthetic. Scores and reasons come from MuleScope's reason-code engine${S.model === 'gnn' && S.models ? ' and its GraphSAGE model' : ''}; they support, not replace, an analyst's judgement.</div></body></html>`;
+      <div class="note">All accounts and transactions are synthetic. Scores and reasons come from MuleScope's reason-code engine${S.model !== 'rules' && S.models ? ' and its GraphSAGE model' : ''}; they support, not replace, an analyst's judgement.</div></body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     const w = window.open(url, '_blank');
     if (!w) { const a = document.createElement('a'); a.href = url; a.download = `mulescope-case-${c.name}.html`; a.click(); }
@@ -1163,7 +1365,7 @@
     try {
       const ctx = window.PilotAgents.context({
         data: S.data, result: S.res, engine: E, selectedId: id, clusterId: c && c.size > 1 ? c.id : undefined,
-        scope: S.scope, threshold: S.th, gnnModel: S.model === 'gnn' && S.models ? S.models[S.scope] : null,
+        scope: S.scope, threshold: S.th, gnnModel: gnnFor(S.scope),
       });
       const ans = await window.PilotAgents.ask(q, ctx);
       if (S.selected !== id) return;
@@ -1189,7 +1391,7 @@
     const el = $('#tab-inspect');
     if (!S.selected) { el.innerHTML = '<p class="empty">Click any account on the graph, or a row in Alerts.</p>'; return; }
     const id = S.selected, a = S.data.byId.get(id), s = S.res.scores.get(id), f = s.f;
-    const flagged = s.score >= S.th;
+    const flagged = isAlert(s);
     const col = flagged ? COLORS.red : s.score >= S.th - 15 ? COLORS.amber : COLORS.green;
     const c = clusterOf(id);
     const tx = S.data.txns.filter((x) => x.src === id || x.dst === id).sort((p, q) => p.t - q.t);
@@ -1203,6 +1405,7 @@
         <div class="bigscore"><b style="color:${col}">${s.score}</b><span>${flagged ? 'Alert' : s.score >= S.th - 15 ? 'Watchlist' : 'Normal'}</span></div>
       </div>
       <div class="bar"><i style="width:${s.score}%;background:${col}"></i></div>
+      ${flagged || fbStore().has(id) ? `<div class="insp-fb" id="inspFb">${fbBlockHTML(id)}</div>` : ''}
       ${window.MuleSAR && (flagged || (c && c.size > 1)) ? `<div class="insp-actions">${flagged ? `<button class="sarbtn" data-sar="acct">Generate FIU / SAR draft</button>` : ''}${c && c.size > 1 ? `<button class="sarbtn" data-sar="cluster">SAR draft · ${c.name} (${c.size})</button>` : ''}</div>` : ''}
       ${window.PilotAgents ? `<div class="copilot" id="copilot">
         <div class="cp-head"><span>Ask Copilot</span><small>Answers from this graph only · no data leaves your browser</small></div>
@@ -1310,6 +1513,7 @@
   // ---------- controls ----------
   $('#th').oninput = (e) => {
     S.th = +e.target.value; $('#thVal').textContent = S.th;
+    if (S.live) { liveThreshold(); return; }
     rescore(); renderAll(); clearTimeout(S.relayT); S.relayT = setTimeout(relayout, 250);
   };
   $$('#scopeSeg button').forEach((b) => (b.onclick = () => {
@@ -1328,10 +1532,12 @@
     if (S.bv) toast(`<div class="tline">Bank A view · ${E.BANK_BY_CODE[S.bankView].name}</div>Other banks' accounts are masked and <b>${S.bv.severedEdges.toLocaleString('en-IN')}</b> transfers into them are cut. On its own, a bank maps <b>${pct(S.ringVis.bank)}</b> of ring members together; sharing pseudonymous tokens maps <b>${pct(S.ringVis.cons)}</b>.`, 7000);
   };
   $$('#modelSeg button').forEach((b) => (b.onclick = () => {
-    if (!S.models && b.dataset.model === 'gnn') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
+    if (!S.models && b.dataset.model !== 'rules') { toast('The graph neural network model did not load, so scoring uses rules only.'); return; }
+    if (b.dataset.model === 'hardened' && !S.models.hardened) { toast('The hardened model did not load. Rules + GNN is still available.'); return; }
     $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x === b));
     S.model = b.dataset.model; rescore(); renderAll(); relayout();
-    toast(S.model === 'gnn'
+    if (S.model === 'hardened') toast(`<b>Hardened.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. ${S.scope === 'bank' ? 'Single bank view keeps the single-bank model; hardened weights cover the consortium graph.' : 'GraphSAGE trained on mules that split, slow down and blend in. Try Red team under Dataset.'}`, 6000);
+    else toast(S.model === 'gnn'
       ? `<b>Rules + GNN.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Reason codes stay; the model adds G1 where its neighbourhood view sees a mule.`
       : `<b>Rules only.</b> Recall ${pct(S.res.metrics.recall)}, precision ${pct(S.res.metrics.precision)}. Every score is explained by reason codes alone.`);
   }));
@@ -1352,7 +1558,7 @@
         try { out = window.MuleCSV.load(String(reader.result), E, { name: file.name }); } catch (err) { console.error(err); toast('That file could not be read as CSV.'); return; }
         $('#csvInfo').innerHTML = window.MuleCSV.toHTML(out.validation);
         if (!out.ok) { toast('The file was not loaded. See the import notes under Dataset.'); return; }
-        S.csv = file.name; S.data = out.data; S.injectCount = 0;
+        S.csv = file.name; S.data = out.data; S.injectCount = 0; S.rt = null; rtSync();
         S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
         rescore(); buildGraph(true); renderAll();
         toast(`Loaded ${file.name}: ${S.data.txns.length.toLocaleString('en-IN')} transactions, ${S.res.flagged.size} alerts.`);
@@ -1363,6 +1569,42 @@
   }
   S.ext = {};
   ['cashout', 'redteam', 'external', 'external_trained'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
+  function rtSync() {
+    const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');
+    if (!sel) return;
+    const lv = S.rt ? S.rt.level : 0;
+    sel.value = String(lv);
+    sel.disabled = !window.MuleRedteam || !window.MuleHardened || !!(S.data && S.data.unlabeled);
+    sel.classList.toggle('on', lv > 0);
+    if (btn) btn.hidden = !lv;
+    if (info) {
+      const L = lv && window.MuleRedteam ? window.MuleRedteam.LEVELS[lv] : null;
+      info.hidden = !L;
+      info.innerHTML = L ? `<b>Red team active</b> · L${lv} ${L.label}: ${L.short}. Planted rings rewritten; normal accounts untouched.` : '';
+    }
+  }
+  function rtApply(level) {
+    if (!window.MuleRedteam || !window.MuleHardened || !S.data || S.data.unlabeled) { rtSync(); return; }
+    const base = S.rt ? S.rt.orig : S.data;
+    if (!level) { S.data = base; S.rt = null; }
+    else {
+      try { S.data = window.MuleHardened.redteam(window.MuleRedteam, E, base, level, base.seed ?? S.seed); }
+      catch (err) { console.error(err); toast('The red-team rewrite failed on this dataset.'); rtSync(); return; }
+      S.rt = { orig: base, level };
+    }
+    S.selected = null; S.focus = null; S.copilot = null; S.pulse.clear();
+    rescore(); buildGraph(false); renderAll(); rtSync(); relayout();
+    const hz = hardenedCompare();
+    if (!level) toast(`<b>Original data restored.</b> Recall ${pct(S.res.metrics.recall)}, ${S.res.flagged.size} alerts.`);
+    else if (hz && hz.by.gnn && hz.by.hardened) toast(`<b>Red team L${level}: ${S.data.redteam.label}.</b><br>Rules + GNN catches <b>${hz.by.gnn.caught}/${hz.by.gnn.mules}</b> mules (recall ${pct(hz.by.gnn.recall)}). Hardened catches <b>${hz.by.hardened.caught}/${hz.by.hardened.mules}</b> (recall ${pct(hz.by.hardened.recall)}). See Metrics · Default vs Hardened.`, 8000);
+    else toast(`<b>Red team L${level} applied.</b> Recall ${pct(S.res.metrics.recall)}, ${S.res.flagged.size} alerts.`);
+  }
+  if (window.MuleRedteam && $('#rtLevel')) {
+    $('#rtLevel').innerHTML = window.MuleRedteam.LEVELS.map((L) => `<option value="${L.level}">${L.level ? `L${L.level} ${L.label}` : 'Off (original data)'}</option>`).join('');
+    $('#rtLevel').onchange = (e) => rtApply(+e.target.value || 0);
+    if ($('#rtRestore')) $('#rtRestore').onclick = () => rtApply(0);
+  }
   $('#regen').onclick = () => { const s = Math.floor(Math.random() * 9000) + 1000; $('#seed').value = s; load(s); };
   $('#seed').onchange = (e) => load(+e.target.value || 2029);
   $('#inject').onclick = () => {
@@ -1447,7 +1689,7 @@
   resize();
   tlResize();
   Promise.all(['model/gnn.json', 'model/gnn-bank.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))))
-    .then(([consortium, bank]) => { S.models = { consortium, bank }; })
+    .then(([consortium, bank]) => { S.models = { consortium, bank }; return fetch('model/gnn_hardened.json').then((r) => (r.ok ? r.json() : null)).then((h) => { if (h) S.models.hardened = h; }).catch(() => {}); })
     .catch(() => { S.model = 'rules'; $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x.dataset.model === 'rules')); })
     .finally(() => { load(S.seed); requestAnimationFrame(draw); });
 })();

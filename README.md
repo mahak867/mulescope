@@ -69,6 +69,19 @@ On the rings both flag, MuleScope alerts a median 126 hours earlier, and ₹2.09
 | L4 all | 0% / 0% | 0% / 0% | 95.0% / 98.4% |
 
 The hardened GNN (`public/model/gnn_hardened.json`, same architecture) is trained on seeds 1–40 at all five levels with its threshold picked on seeds 41–50 (`ml/export_redteam.js`, `ml/train_hardened.py`). It ties the shipped model on validation but misses 2 more of 1,278 mules at L0 on the held-out seeds, so it is kept as an opt-in model rather than the default. It has only met the tactics it was trained on. Reproduce with `node scripts/redteam_eval.js`.
+
+### Hardened mode, side by side
+
+The **Scoring** control has a third option, **Hardened** (Rules | Rules + GNN | Hardened). In consortium view it scores with the hardened GraphSAGE; a single bank keeps the single-bank model (the hardened weights cover the consortium graph) and the panel says so. Rules + GNN stays the default, so the default numbers do not move.
+
+**Red team** under Dataset rewrites the dataset on screen with one evasion level (L1–L4, fixed seed per dataset), rescores it and redraws the graph. It is marked active in the rail; **Restore** (or a new dataset, a seed change or a CSV load) brings back the original. The Metrics tab's **Default vs Hardened** box scores the current data live, consortium view, with Rules, Rules + GNN and Hardened side by side: precision, recall, mules caught, false positives and rings hit.
+
+| Seed 2029, threshold 50 | Rules | Rules + GNN | Hardened |
+|---|---|---|---|
+| Unaltered data | 94.6% / 86.9%, 53/61 mules, 3 FP | 95.3% / 100%, 61/61, 3 FP | 95.3% / 100%, 61/61, 3 FP |
+| Red team L4 (all tactics) | 0% / 0%, 0/61, 0/8 rings | 0% / 0%, 0/61, 0/8 rings | 93.8% / 100%, 61/61, 4 FP, 8/8 rings |
+
+On normal data the hardened model costs nothing here; under full evasion it is the difference between catching every mule and catching none. Logic in `public/hardened.js` (`window.MuleHardened`), tests in `node scripts/test_hardened.js`.
 ### External validation
 
 MuleScope was scored, unchanged, on transaction graphs it was not built from: the three 20,000-account sample outputs that IBM ships in [IBM/AMLSim](https://github.com/IBM/AMLSim) (`sample/20K_*.tgz`, commit `7338a4b`, Apache-2.0). IBM's AMLworld HI-Small / LI-Small files could not be downloaded from our build environment, and simulating fresh AMLSim data needs a MASON jar that is not on GitHub, so these pre-generated samples are the external set.
@@ -89,9 +102,28 @@ For context only: the published Multi-GNN results on IBM AMLworld HI-Small are a
 
 ## Why it matters
 
-- Indians lost about ₹22,495 crore to cyber fraud in 2025, and over 1.3 million mule accounts have been frozen (news reports citing I4C / MHA).
-- RBI launched **MuleHunter.AI** and asked banks to collaborate on mule detection, because a mule ring rarely lives inside one bank.
+- Financial cyber fraud reported on the National Cyber Crime Reporting Portal came to ₹22,848 crore in 2024 and ₹22,495 crore in 2025 ([MHA via PIB, 11 Feb 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2226441)). By 31 Jan 2026, 27.37 lakh layer-1 mule accounts had been shared through I4C's Suspect Registry ([PIB, 24 Mar 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2244499)).
+- RBI's innovation hub built **MuleHunter.AI** for mule account detection and RBI encouraged banks to work with it ([RBI, 6 Dec 2024](https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=59245)); it was live in 23 banks by 17 Dec 2025 ([RBI Trend and Progress 2024-25](https://rbidocs.rbi.org.in/rdocs/Publications/PDFs/0RTP291220258C89B9E5F3F240AEB82AC25A1707A8C6.PDF)). A mule ring rarely lives inside one bank.
 - MuleScope shows the gap directly: a single bank alone catches about half the mules and almost never sees a whole ring. Joining the graph across banks maps rings end to end.
+
+## Impact & compliance
+
+The Metrics tab has an **Impact & compliance** box (`public/roi.js`, tests in `scripts/test_roi.js`).
+
+**ROI estimator.** Pick bank size, mule-routed fraud per year, how much alerted money is actually held and returned, and how much of the synthetic gain you expect to carry over to production. It combines those with MuleScope's own measured ratios: false positives vs the legacy volume rule (3 vs 143 on seed 2029), money still inside the ring at first alert in the cash-out replay (96.7% vs about 50% for the volume rule once its missed rings are counted), and single-bank vs consortium recall (53.7% vs 85.6%, rules only). With the defaults (50 lakh accounts, ₹50 Cr exposure, 30% held and returned, 50% of the gain carries over, 40 legacy false alerts per lakh accounts per month, 0.5 h per false alert at ₹800/h) the estimate is about **₹3.5 Cr protected and ~5,900 analyst hours saved per year** against a pricing sketch of ₹1.45 Cr per year (₹4 / 2 / 1 per account per year in tiers plus a ₹25 L consortium fee; ₹50 L onboarding, payback about 2.4 months). For one bank alone the same inputs give about ₹0.8 Cr. Every figure is an estimate from synthetic measurements and stated assumptions, not a forecast.
+
+**Compliance mapping.** How MuleScope is designed to support, not certify:
+
+| Need | How MuleScope supports it |
+|---|---|
+| RBI: AI/ML mule detection (MuleHunter.AI, RBIH) [1][2] | Explainable account-level mule scores plus a cross-bank graph, alongside existing monitoring |
+| FIU-IND: STR within seven working days of being satisfied a transaction is suspicious; monthly CTR by the 15th for cash above ₹10 lakh; filing via FINnet 2.0 / FINGate 2.0 [3][4] | One-click STR-style draft (`sar.js`) for a compliance officer to review and file |
+| DPDP Act 2023 s.8(5) reasonable security safeguards; DPDP Rules 2025 r.6(1)(a) encryption, masking or virtual tokens, r.7 breach to the Board within 72 hours; most Rules apply 18 months after 14 Nov 2025 [5][6] | Banks join on salted SHA-256 tokens, so raw identifiers stay inside each bank (`privacy.js`). Tokens are pseudonymous and should still be treated as personal data |
+| I4C / NCRP and CFCFRMS: ₹8,690 Cr saved across 24.65 lakh complaints by 31 Jan 2026 [7][8] | Ring maps from victim entry to cash-out to act on complaints and registry matches (no live integration) |
+| Proportionate action on innocent receivers | Lien on the traced amount instead of a full freeze (`freeze.js`) |
+| Human in the loop | Reason codes on every alert; drafts require compliance approval |
+
+Sources (accessed 19 Dec 2026): [1] [RBI, Statement on Developmental and Regulatory Policies, 6 Dec 2024](https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=59245) · [2] [RBI, Report on Trend and Progress of Banking in India 2024-25](https://rbidocs.rbi.org.in/rdocs/Publications/PDFs/0RTP291220258C89B9E5F3F240AEB82AC25A1707A8C6.PDF) · [3] [FIU-IND reporting brochure](https://fiuindia.gov.in/pdfs/downloads/Brochures%20on%20FIU.pdf) · [4] [FIU-IND FINnet 2.0](https://fiuindia.gov.in/files/misc/finnet2.html) · [5] [DPDP Act 2023](https://www.meity.gov.in/static/uploads/2024/02/Digital-Personal-Data-Protection-Act-2023.pdf) · [6] [DPDP Rules 2025](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf) · [7] [PIB, 11 Feb 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2226441) · [8] [PIB, 24 Mar 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2244499). Not legal advice.
 
 ## What is in the synthetic graph
 
@@ -146,6 +178,16 @@ Freezing every account that received a slice of fraud money locks out shopkeeper
 - **Recommend:** Full freeze (ring core), Lien on ₹X only (traced amount still held), Monitor, or No action, each with plain-English reasons, plus a text appeal pack listing what was traced, what is held and which documents would support release.
 
 Seed 2029, threshold 50 (rules + GNN): a freeze-everything policy locks **180 accounts and ₹1.17 crore**. The proportionate policy fully freezes the **61** ring-core accounts, puts **39 liens totalling ₹90,837**, monitors 45 and leaves 35 alone: **₹15.4 lakh restricted**, and **₹1.00 crore of balances held by 107 innocent receivers stays usable**. Decision support only: the bank and the investigating agency decide.
+## Live stream with investigator feedback
+
+Press **Live** in the *Temporal flow* dock to watch the 30-day ledger arrive as traffic (about 48 s at 1x; 2x and 4x, pause and single-step are available). `public/stream.js` (`window.MuleStream`) re-runs the unchanged engine every 6 simulated hours on the transactions seen so far and emits time-stamped events: an alert when an account first crosses the threshold, and a notice when a new multi-account network forms. The graph shows only accounts and links seen so far, new alerts pulse (not under reduced motion), and the dock shows the simulated clock, transactions seen, alerts raised, active alerts and money flagged. **Exit live** puts back the normal full-data view.
+
+- **Warm-up hold.** The GraphSAGE model was trained on complete 30-day graphs and over-alerts on thin histories (seed 2029: 218 innocent accounts would alert during the replay). An alert carried only by the model, with reason codes alone below the threshold, is *held* on the watchlist until the account has 15 transfers in view. The end-of-window run releases every hold.
+- **Same answer at the end.** For seed 2029 the stream ends on exactly the full-data result: **64 active alerts, ₹2.39 Cr through alerts**. Along the way it raises **69 alerts** (8 on legitimate accounts, 5 of which clear again as more history arrives) and announces 10 new networks.
+- **Investigator feedback.** Each live alert, and the Inspector for any flagged account, has **Confirm mule** and **False alarm** buttons (kept for the session only). A threshold suggestion is computed from the labelled scores: the highest threshold that drops the most dismissed alerts while keeping every confirmed mule, bounded to 10–90 and at most +25 per step, explained in one line such as *"3 false alarms dismissed: threshold 50 → 56 would remove 2 of them, keeps all 5 confirmed"*. If a confirmed mule falls below the threshold, it suggests lowering instead. Nothing changes until **Apply** is pressed, and **Undo** puts the previous threshold back.
+
+Tests: `node scripts/test_stream.js` (end state equals the full run, events are time-ordered, retune math on small fixtures).
+
 ## Load your own transactions
 
 `public/csvimport.js` (`window.MuleCSV`) reads a CSV in the browser; nothing is uploaded. It detects columns by name (sender / receiver account, amount, timestamp, optional banks and a label such as `is_laundering`, `mule` or `fraud`), and also understands the IBM AML synthetic header and PaySim's `nameOrig` / `nameDest` / `step` / `isFraud`. Unknown bank names map to the six demo banks by a stable hash, timestamps are scaled into the 30-day window, and files without labels run with truth-based metrics switched off. Malformed rows are skipped and reported by line; files are capped at 50,000 transactions. Try `public/samples/sample_transactions.csv` (synthetic, seed 2029, written by `scripts/make_sample_csv.js`): it reproduces the built-in numbers exactly. Tests: `node scripts/test_csvimport.js`.
@@ -171,9 +213,12 @@ public/cashout.js   streaming replay: time to first alert, value still inside ri
 scripts/eval_cashout.js  20-seed cash-out timing evaluation -> public/model/cashout.json
 scripts/test.js     CI quality gate
 public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark and table
+public/hardened.js  hardened mode: model choice, live Rules / Rules + GNN / Hardened comparison
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
 public/csvimport.js CSV import (own transaction files), sample in public/samples/
+public/stream.js    live stream replay, alert events, investigator feedback and threshold retune
+public/roi.js       impact estimator and regulatory mapping (Metrics tab)
 ```
 
 ## Next steps

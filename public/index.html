@@ -38,7 +38,9 @@
           <div class="seg" id="modelSeg" title="Scoring model">
             <button data-model="rules">Rules</button>
             <button data-model="gnn" class="on">Rules + GNN</button>
-          </div></div>
+            <button data-model="hardened" title="GraphSAGE trained on mules that split, slow down and blend in">Hardened</button>
+          </div>
+          <div class="hz-fallback" id="modelNote" hidden>Single bank: hardened weights cover the consortium graph, so the single-bank model is used.</div></div>
         <div class="field"><label>Colour nodes by</label>
           <div class="seg" id="viewSeg" title="Colour nodes by">
             <button data-view="risk" class="on">Risk</button>
@@ -59,6 +61,8 @@
         </div>
         <div class="field row csvrow"><button id="csvBtn" class="ghost" title="Score your own transaction file in this browser">Load CSV</button><a class="ghost small" href="samples/sample_transactions.csv" download>Sample file</a><input id="csvFile" type="file" accept=".csv,text/csv" hidden /></div>
         <div id="csvInfo"></div>
+        <div class="field row rtrow"><label for="rtLevel">Red team</label><select id="rtLevel" title="Rewrite the planted rings in this dataset with evasion tactics"><option value="0">Off (original data)</option></select><button id="rtRestore" class="ghost small" hidden>Restore</button></div>
+        <div id="rtInfo" hidden></div>
       </details>
       <section class="sec stream">
         <div class="sec-h"><span>Alert stream</span><b id="streamCount" class="num"></b></div>
@@ -84,7 +88,8 @@
         <div class="dock-h">
           <span class="dock-title">Temporal flow · 30d</span>
           <span class="dock-legend"><i class="sw all"></i>All value <i class="sw risk"></i>Through alerts <i class="sw flag"></i>First seen</span>
-          <span class="dock-ctl"><b id="tlCursor" class="num"></b><button class="ghost small" id="tlPlay" title="Replay the 30 days">▶ Replay</button><button class="ghost small" id="tlClear" title="Clear time window">Clear</button></span>
+          <span class="dock-live num" id="liveStats" hidden></span>
+          <span class="dock-ctl"><b id="tlCursor" class="num"></b><button class="ghost small" id="tlPlay" title="Replay the 30 days">▶ Replay</button><button class="ghost small" id="tlLive" title="Stream the 30 days as live traffic: alerts arrive as the engine re-scores, with investigator feedback">● Live</button><span class="live-ctl" id="liveCtl" hidden><span class="seg live-speed" id="liveSpeed" title="Stream speed"><button data-sp="1" class="on">1x</button><button data-sp="2">2x</button><button data-sp="4">4x</button></span><button class="ghost small" id="livePause">❚❚ Pause</button><button class="ghost small" id="liveStep" title="Advance one scoring step (6 simulated hours)">Step ›</button></span><button class="ghost small" id="tlClear" title="Clear time window">Clear</button></span>
         </div>
         <canvas id="timeline"></canvas>
       </section>
@@ -119,6 +124,9 @@
 <script src="csvimport.js"></script>
   <script src="external.js"></script>
 <script src="tour.js"></script>
+<script src="stream.js"></script>
+<script src="roi.js"></script>
+<script src="hardened.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

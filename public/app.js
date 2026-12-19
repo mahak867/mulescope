@@ -1333,6 +1333,7 @@
   // ---------- decision audit log (append-only, hash-chained, tokens only) ----------
   const MODE_NAME = { rules: 'Rules', gnn: 'Rules + GNN', hardened: 'Hardened' };
   S.audit = window.MuleAudit ? window.MuleAudit.create() : null;
+  S.auditView = {};
   const auditTok = (id) => (window.MulePrivacy ? window.MulePrivacy.token(id) : id);
   function auditReasons(id) {
     const s = S.res && S.res.scores.get(id);
@@ -1340,7 +1341,9 @@
   }
   function audit(action, id, detail, reasons) {
     if (!S.audit) return;
-    S.audit.add({ token: id ? auditTok(id) : '–', action, reasons: reasons || (id ? auditReasons(id) : []), model: MODE_NAME[S.model] || S.model, detail: detail || '' });
+    const sc = id && S.res && S.res.scores.get(id);
+    S.audit.add({ accountToken: id ? auditTok(id) : '–', action, score: sc ? sc.score : null, threshold: S.th, reasonCodes: reasons || (id ? auditReasons(id) : []), modelMode: MODE_NAME[S.model] || S.model, detail: detail || '' });
+    S.auditView = {};
   }
   function auditFlagged(ids, why) { ids.filter((m) => S.res.flagged.has(m)).forEach((m) => audit('Flagged', m, why)); }
   // freeze / lien recommendations as of the last logged decision; diff after anything that can change them
@@ -1370,9 +1373,20 @@
   }
   function auditBox() {
     if (!S.audit) return '';
-    return box('i-audit', 'Decision audit log', `${S.audit.size()} records · hash-chained`, window.MuleAudit.toHTML(S.audit.entries()));
+    return box('i-audit', 'Decision audit log', `${S.audit.size()} records · hash-chained`, `<div class="audit-wrap">${auditHTML()}</div>`);
   }
-  function wireAudit(root) { $$(root + ' [data-audit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); downloadAudit(b.dataset.audit); })); }
+  // verify / tamper test / restore work on the view only; the real log is never modified
+  const auditList = () => (S.auditView.tampered ? S.auditView.tampered.list : S.audit.entries());
+  const auditHTML = () => window.MuleAudit.toHTML(auditList(), 14, S.auditView);
+  function redrawAudit(root) { const w = $(root + ' .audit-wrap'); if (w) { w.innerHTML = auditHTML(); wireAudit(root); } }
+  async function auditAction(kind, root) {
+    if (kind === 'csv' || kind === 'json') return downloadAudit(kind);
+    if (kind === 'tamper') S.auditView = { tampered: window.MuleAudit.tamper(S.audit.entries()) };
+    if (kind === 'restore') S.auditView = {};
+    S.auditView.badge = await window.MuleAudit.verifyAsync(auditList());
+    redrawAudit(root);
+  }
+  function wireAudit(root) { $$(root + ' [data-audit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); auditAction(b.dataset.audit, root); })); }
 
   function openAppeal(id) {
     const fr = freezeResult();

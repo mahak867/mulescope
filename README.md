@@ -6,6 +6,8 @@
 
 MuleScope builds a synthetic 30-day ledger for six fictional banks, plants mule rings among legitimate merchants, payroll and everyday customers, and scores every account with an explainable graph engine (reason-code rules plus a GraphSAGE model). Everything runs in the browser. No backend, no API keys, no real customer data.
 
+**First 10 seconds:** opening the live site replays how ring R1 was caught, 3.8 h after its first laundered transfer and before any money left (skip with any click; replay with **10 s catch** or `?catch=1`).
+
 **Start here:** the guided 90-second tour, https://mulescope-psi.vercel.app/?tour=1 · Live demo: https://mulescope-psi.vercel.app (no sign-in; desktop and phone)
 
 **Demo video (2 min, narrated):** https://drive.google.com/file/d/1iaf3_4VU9NTS_Enbid9IS3YpRWKp_VQm/view
@@ -208,6 +210,8 @@ Alerts above the threshold are grouped into clusters (connected components among
 4. Click a cluster, then an account: reason codes, money trail and the moving flow of funds.
 5. Press **⚡ Inject mule ring**: a brand-new ring is planted and caught in milliseconds.
 6. Toggle **vs truth** to show true positives, false positives and missed mules honestly.
+
+**10-second catch:** on a first visit the app replays planted ring R1 of the default dataset on the graph and timeline, with the measured alert time from `public/model/cashout.json`. Any click, key or zoom ends it and restores the view; `?catch=0` skips it, `?catch=1` forces it.
 
 **Guided tour:** press **Tour** in the header, or open the app with `?tour=1` (e.g. `http://localhost:3000/?tour=1`), for a 90-second walkthrough that drives the real controls (arrow keys step, Space pauses, Esc exits) and then restores the default view. Steps live in `public/tour.js`; `node scripts/test_tour.js` checks them.
 

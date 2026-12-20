@@ -2030,6 +2030,105 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
+  // ---------- 10-second catch: on a first visit, replay how planted ring R1 was caught ----------
+  // Uses only the default dataset's planted ring and the measured cash-out replay (model/cashout.json).
+  // Any click, key or zoom ends it and puts the view back as it was. ?catch=1 forces it, ?catch=0 skips it.
+  const CATCH = { on: false, raf: 0, prev: null, el: null, timer: 0 };
+  function catchRing() {
+    if (S.seed !== 2029 || S.csv || S.rt || S.live || !S.data || !S.res) return null;
+    const ring = S.data.rings.find((r) => r.id === 'R1');
+    const co = S.ext && S.ext.cashout && S.ext.cashout.seed2029;
+    const row = co && co.rings.find((r) => r.id === 'R1');
+    if (!ring || !row) return null;
+    const banks = new Set(ring.members.map((id) => (S.data.byId.get(id) || {}).bank).filter(Boolean)).size;
+    return { ring, row, banks };
+  }
+  function catchSteps(c) {
+    const r = c.row, n = c.ring.members.length;
+    return [
+      { dur: 2600, title: `A mule ring forms: ${n} accounts across ${c.banks} banks`, sub: 'Each bank sees only its own few. Pooled on pseudonymous tokens, MuleScope sees all of them.', t0: Math.max(12, r.start - 36), t1: r.start },
+      { dur: 3000, title: `First laundered transfer, ${when(r.start)}`, sub: 'Money starts hopping between accounts at different banks.', t0: r.start, t1: r.firstFlag },
+      { dur: 2800, title: `Flagged ${r.hoursToFirst.toFixed(1)} h later, before any cash-out`, sub: `₹${r.exitedBeforeFlag} had left when the alert fired. Over 30 days this ring took in ${inrShort(r.entered)} and pushed ${inrShort(r.exited)} out through ATMs and off-ramps.`, pulse: true },
+      { dur: 2600, title: 'Freeze the core, lien the rest', sub: 'From here an analyst freezes the ring core and puts a lien on the traced amount at innocent receivers. Press Tour for the full walkthrough.' },
+    ];
+  }
+  function catchUI(steps) {
+    const el = document.createElement('div');
+    el.className = 'catch'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `<div class="catch-top"><span class="catch-tag">10-second catch · seed 2029 · ring R1</span><button type="button" class="ghost small catch-skip">Skip</button></div>
+      <b class="catch-title"></b><p class="catch-sub"></p>
+      <div class="catch-dots">${steps.map(() => '<i></i>').join('')}</div><div class="catch-bar"><span></span></div>`;
+    el.querySelector('.catch-skip').onclick = () => catchStop();
+    $('.stage').appendChild(el);
+    return el;
+  }
+  function catchShow(i, steps) {
+    const el = CATCH.el, st = steps[i];
+    el.querySelector('.catch-title').textContent = st.title;
+    el.querySelector('.catch-sub').textContent = st.sub;
+    el.querySelectorAll('.catch-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
+  }
+  function catchStart(waited = 0) {
+    if (CATCH.on || (window.MuleTour && window.MuleTour.active)) return false;
+    const c = catchRing();
+    if (!c) { if (waited < 4000) CATCH.timer = setTimeout(() => catchStart(waited + 250), 250); return false; }
+    try { sessionStorage.setItem('ms_catch', '1'); } catch (e) { /* storage off */ }
+    tlStop();
+    CATCH.on = true;
+    CATCH.prev = { focus: S.focus ? [...S.focus] : null, label: S.focusLabel, selected: S.selected, tc: S.tc };
+    const steps = catchSteps(c), total = steps.reduce((t, s) => t + s.dur, 0);
+    CATCH.el = catchUI(steps);
+    const btn = $('#catchBtn'); if (btn) btn.setAttribute('aria-pressed', 'true');
+    S.selected = null;
+    setFocus(c.ring.members, `Ring R1 · ${c.row.typology} · ${c.ring.members.length} accounts across ${c.banks} banks`);
+    let i = -1;
+    const t0 = performance.now();
+    const frame = (now) => {
+      if (!CATCH.on) return;
+      const e = now - t0;
+      let acc = 0, k = 0;
+      while (k < steps.length - 1 && e >= acc + steps[k].dur) { acc += steps[k].dur; k++; }
+      const st = steps[k], p = Math.max(0, Math.min(1, (e - acc) / st.dur));
+      if (k !== i) {
+        i = k; catchShow(k, steps);
+        if (st.pulse) { const ts = performance.now(); c.ring.members.forEach((id) => S.pulse.set(id, ts)); }
+      }
+      if (st.t0 != null) tlSet(st.t0 + (st.t1 - st.t0) * (1 - Math.pow(1 - p, 2)));
+      const bar = CATCH.el && CATCH.el.querySelector('.catch-bar span');
+      if (bar) bar.style.width = `${Math.min(100, (e / total) * 100).toFixed(1)}%`;
+      if (e >= total) { catchStop(); return; }
+      CATCH.raf = requestAnimationFrame(frame);
+    };
+    CATCH.raf = requestAnimationFrame(frame);
+    return true;
+  }
+  function catchStop() {
+    clearTimeout(CATCH.timer);
+    if (!CATCH.on) return;
+    CATCH.on = false;
+    cancelAnimationFrame(CATCH.raf);
+    if (CATCH.el) { CATCH.el.remove(); CATCH.el = null; }
+    const btn = $('#catchBtn'); if (btn) btn.setAttribute('aria-pressed', 'false');
+    const p = CATCH.prev; CATCH.prev = null;
+    if (!p) return;
+    tlSet(p.tc);
+    if (p.focus) { S.selected = p.selected; setFocus(p.focus, p.label); renderInspector(); }
+    else clearFocus();
+  }
+  // a user's own click, key or zoom ends the catch at once (the Skip and replay buttons handle themselves)
+  document.addEventListener('pointerdown', (ev) => { if (CATCH.on && !ev.target.closest('.catch, #catchBtn')) catchStop(); }, true);
+  document.addEventListener('keydown', () => { if (CATCH.on) catchStop(); }, true);
+  $('.stage').addEventListener('wheel', () => { if (CATCH.on) catchStop(); }, { passive: true, capture: true });
+  const catchBtnEl = $('#catchBtn');
+  if (catchBtnEl) catchBtnEl.onclick = () => { if (CATCH.on) { catchStop(); return; } if (S.seed !== 2029 || S.csv || S.rt) { toast('The 10-second catch replays the default dataset, seed 2029. Reload the page to see it.', 5000, true); return; } catchStart(); };
+  function catchAuto() {
+    let p; try { p = new URLSearchParams(window.location.search); } catch (e) { return false; }
+    if (p.get('catch') === '1') return true;
+    if (p.get('tour') === '1' || p.get('catch') === '0' || !S.motion) return false;
+    try { if (sessionStorage.getItem('ms_catch')) return false; } catch (e) { /* storage off: play once */ }
+    return true;
+  }
+
   window.addEventListener('resize', () => { resize(); tlResize(); });
   if (!S.motion) document.body.classList.add('reduce');
   resize();
@@ -2037,5 +2136,5 @@
   Promise.all(['model/gnn.json', 'model/gnn-bank.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))))
     .then(([consortium, bank]) => { S.models = { consortium, bank }; return fetch('model/gnn_hardened.json').then((r) => (r.ok ? r.json() : null)).then((h) => { if (h) S.models.hardened = h; }).catch(() => {}); })
     .catch(() => { S.model = 'rules'; $$('#modelSeg button').forEach((x) => x.classList.toggle('on', x.dataset.model === 'rules')); })
-    .finally(() => { load(S.seed); requestAnimationFrame(draw); });
+    .finally(() => { load(S.seed); requestAnimationFrame(draw); if (catchAuto()) setTimeout(() => catchStart(), 1200); });
 })();

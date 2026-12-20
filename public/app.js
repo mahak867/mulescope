@@ -1299,7 +1299,7 @@
     const bg = S.ext.scale && S.ext.scale.big;
     const auc = S.ext.scale && S.ext.scale.rocAuc;
     const abl = g.ablation.map((a) => `<tr${a.code === 'none' ? ' class="lead"' : ''}><td>${a.code === 'none' ? 'Nothing removed' : `<code>${esc(a.code)}</code> ${esc(a.label)}`}</td><td class="num">${a.rules ? n1(a.rules.f1) : '–'}</td><td class="num">${n1(a.gnn.f1)}</td></tr>`).join('');
-    return box('rigor', 'How we tested', `${g.test.gnnL0.f1.n + g.extended.gnnL0.f1.n} unseen datasets · ${sc.accounts.toLocaleString('en-IN')}-account scale run`, `
+    return box('rigor', 'How we tested', `${g.test.gnnL0.f1.n + g.extended.gnnL0.f1.n} unseen datasets · ${((S.ext.scale && S.ext.scale.big) ? S.ext.scale.big.accounts : sc.accounts).toLocaleString('en-IN')}-account run · label-blind`, `
       <div class="callout">The threshold was fixed at 50 before any test data was scored. The graph neural network learned on seeds 1–40 and picked its cut-off on 41–50. None of the datasets below were used for training or tuning. Small grey figures are 95% confidence intervals.</div>
       <table class="compare rigor"><tr><th>Rules + GNN</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
         ${row('Test set', `${g.test.gnnL0.f1.n} datasets, seeds ${g.test.seeds}`, g.test.gnnL0)}

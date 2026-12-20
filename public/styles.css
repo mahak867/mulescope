@@ -628,3 +628,20 @@ table.audit tr.tampered small.h { color: #f08a87; }
 .callout.blind .tag{margin-left:4px}
 .callout.blind .ok{color:var(--green)}
 .callout.blind .bad{color:var(--red,#f87171)}
+
+/* 10-second catch */
+.catchbtn { margin-right: 6px; }
+.catchbtn + .tourbtn { margin-left: 0; }
+.catch { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(460px, calc(100% - 20px)); z-index: 6; background: rgba(11, 14, 20, 0.97); border: 1px solid rgba(255, 77, 94, 0.55); border-left-width: 3px; border-radius: 3px; padding: 9px 12px 10px; font-size: 12px; animation: catchIn 0.25s ease-out; }
+.catch-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.catch-tag { font: 500 10px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.catch-title { display: block; color: #ffd0d5; font-size: 13.5px; line-height: 1.35; }
+.catch-sub { margin: 4px 0 7px; color: var(--muted); line-height: 1.45; min-height: 2.9em; }
+.catch-dots { display: flex; gap: 4px; margin-bottom: 5px; }
+.catch-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line2); }
+.catch-dots i.on { background: #ff4d5e; }
+.catch-bar { height: 2px; background: var(--line2); border-radius: 2px; overflow: hidden; }
+.catch-bar span { display: block; height: 100%; width: 0; background: #ff4d5e; }
+@keyframes catchIn { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (max-width: 900px) { .catch { bottom: 10px; } .catch-sub { min-height: 0; } }
+@media (max-width: 520px) { .catchbtn { padding: 3px 7px; } }

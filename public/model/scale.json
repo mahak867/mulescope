@@ -1,0 +1,50 @@
+{
+ "description": "Large-scale run and ROC-AUC. Read-only on engine, generator and models.",
+ "big": {
+  "seed": 9101,
+  "accounts": 50253,
+  "rings": 714,
+  "ringsHit": 714,
+  "txns": 1201112,
+  "ms": 9918,
+  "precision": 0.9994,
+  "recall": 0.9998,
+  "f1": 0.9996,
+  "fp": 3,
+  "hubFP": 0
+ },
+ "rocAuc": {
+  "model": "rules + GraphSAGE",
+  "test": {
+   "seeds": "101-120",
+   "mean": 0.9986,
+   "sd": 0.0042,
+   "ci95": [
+    0.9966,
+    1
+   ],
+   "n": 20
+  },
+  "extended": {
+   "seeds": "121-220",
+   "mean": 0.9993,
+   "sd": 0.0029,
+   "ci95": [
+    0.9988,
+    0.9999
+   ],
+   "n": 100
+  },
+  "all": {
+   "seeds": "101-220",
+   "mean": 0.9992,
+   "sd": 0.0032,
+   "ci95": [
+    0.9986,
+    0.9998
+   ],
+   "n": 120
+  }
+ },
+ "generatedMs": 22777
+}

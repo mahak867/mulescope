@@ -1272,6 +1272,16 @@
     if (S.data.unlabeled) $('#tab-metrics').insertAdjacentHTML('afterbegin', `<div class="callout">This file has no mule labels, so precision, recall and the comparisons below can't be measured. Scores, clusters and reasons are still live.</div>`);
     wireBoxes('#tab-metrics');
     $$('#tab-metrics [data-jump]').forEach((b) => (b.onclick = () => jumpToBox(b.dataset.jump)));
+    const br = $('#blindRun');
+    if (br && window.MuleBlind) br.onclick = () => {
+      const out = $('#blindOut');
+      out.textContent = 'scoring twice…';
+      setTimeout(() => {
+        const useGnn = S.model !== 'rules' && S.models;
+        const c = window.MuleBlind.check(E, S.data, S.th, S.scope, useGnn ? { gnn: gnnFor(S.scope) } : {});
+        out.innerHTML = c.changed ? `<span class="bad">${c.changed} of ${c.accounts} accounts changed (first ${c.first})</span>` : `<span class="ok">✓ ${c.accounts} accounts, 0 scores changed · ${c.ms} ms</span>`;
+      }, 20);
+    };
     if (window.MuleROI && S.roi) window.MuleROI.wire($('#tab-metrics'), S.roi, roiMeasured());
     $$('#tab-metrics tr[data-id]').forEach((tr) => (tr.onclick = () => selectAccount(tr.dataset.id)));
   }
@@ -1286,6 +1296,8 @@
     const row = (name, sub, x) => `<tr><td>${name}<small class="sub">${sub}</small></td>${ci(x.precision)}${ci(x.recall)}${ci(x.f1)}</tr>`;
     const sc = g.scale;
     const g2 = S.ext.extra && S.ext.extra.averagePrecision;
+    const bg = S.ext.scale && S.ext.scale.big;
+    const auc = S.ext.scale && S.ext.scale.rocAuc;
     const abl = g.ablation.map((a) => `<tr${a.code === 'none' ? ' class="lead"' : ''}><td>${a.code === 'none' ? 'Nothing removed' : `<code>${esc(a.code)}</code> ${esc(a.label)}`}</td><td class="num">${a.rules ? n1(a.rules.f1) : '–'}</td><td class="num">${n1(a.gnn.f1)}</td></tr>`).join('');
     return box('rigor', 'How we tested', `${g.test.gnnL0.f1.n + g.extended.gnnL0.f1.n} unseen datasets · ${sc.accounts.toLocaleString('en-IN')}-account scale run`, `
       <div class="callout">The threshold was fixed at 50 before any test data was scored. The graph neural network learned on seeds 1–40 and picked its cut-off on 41–50. None of the datasets below were used for training or tuning. Small grey figures are 95% confidence intervals.</div>
@@ -1293,13 +1305,16 @@
         ${row('Test set', `${g.test.gnnL0.f1.n} datasets, seeds ${g.test.seeds}`, g.test.gnnL0)}
         ${row('Extra check', `${g.extended.gnnL0.f1.n} more datasets, seeds ${g.extended.seeds}`, g.extended.gnnL0)}
         ${row('Scale run', `${sc.runs.length} graphs of ${sc.accounts.toLocaleString('en-IN')} accounts, ${sc.rings} rings, ${(sc.txns / 1000).toFixed(0)}k transfers, scored in ${(sc.ms / 1000).toFixed(1)} s`, sc)}
+        ${bg ? `<tr class="lead"><td>Large scale run<small class="sub">one graph of ${bg.accounts.toLocaleString('en-IN')} accounts, ${bg.rings} rings, ${(bg.txns / 1e6).toFixed(1)} million transfers, scored with the GNN in ${(bg.ms / 1000).toFixed(1)} s; ${bg.ringsHit}/${bg.rings} rings caught, ${bg.fp} false alarms, ${bg.hubFP} on merchants or payroll</small></td><td class="num">${n1(bg.precision)}</td><td class="num">${n1(bg.recall)}</td><td class="num">${n1(bg.f1)}</td></tr>` : ''}
       </table>
+      <div class="callout blind"><b>Label-blind:</b> the detector never sees the answers. Wipe every hidden label (mule flag, ring, role, account type) and every score and reason stays identical; only the evaluator reads labels. <button class="tag" id="blindRun">Run the check now</button> <span id="blindOut"></span></div>
       <table class="compare"><tr><th></th><th>MuleScope</th><th>Baseline</th></tr>
         <tr><td>Recall under all red-team tactics<small class="sub">hardened model vs rules, ${g.extended.hardenedL4.recall.n} datasets</small></td><td class="us num">${n1(g.extended.hardenedL4.recall.mean)}%</td><td class="them num">${n1(g.extended.rulesL4.recall.mean)}%</td></tr>
         <tr><td>Money-weighted recall<small class="sub">share of rupees paid into mules that reach a flagged account, vs volume rule</small></td><td class="us num">${n1(g.extended.moneyRecall.mean)}%</td><td class="them num">${n1(g.extended.moneyRecallVolume.mean)}%</td></tr>
       </table>
       ${g2 ? `<table class="compare rigor"><tr><th>Average precision<small class="sub">area under the precision-recall curve; ties counted against us</small></th><th>Mean</th><th>95% CI</th></tr>
         ${['test', 'extended', 'all'].map((k) => { const x = g2[k]; return `<tr${k === 'all' ? ' class="lead"' : ''}><td>${k === 'test' ? 'Test set' : k === 'extended' ? 'Extra check' : 'All unseen'}<small class="sub">${x.n} datasets, seeds ${x.seeds}</small></td><td class="us num">${x.mean.toFixed(4)}</td><td class="num">${x.ci95[0].toFixed(4)}–${Math.min(1, x.ci95[1]).toFixed(4)}</td></tr>`; }).join('')}
+        ${auc ? `<tr><td>ROC-AUC<small class="sub">area under the ROC curve, ties count half; ${auc.all.n} datasets, seeds ${auc.all.seeds}</small></td><td class="us num">${auc.all.mean.toFixed(4)}</td><td class="num">${auc.all.ci95[0].toFixed(4)}–${Math.min(1, auc.all.ci95[1]).toFixed(4)}</td></tr>` : ''}
       </table>` : ''}
       <table class="compare"><tr><th>Signal switched off</th><th>F1 rules only</th><th>F1 rules + GNN</th></tr>${abl}</table>
       <p class="note">Mean F1 on seeds ${g.test.seeds}. In rules-only mode every rule earns its place: dropping <code>R1</code> cuts F1 to ${n1(g.ablation.find((a) => a.code === 'R1').rules.f1)}%. With the GNN on, it covers for any single missing rule. We keep all rules because they still catch patterns the GNN never trained on, and each one gives investigators a reason code.</p>`);
@@ -1889,7 +1904,7 @@
     };
   }
   S.ext = {};
-  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor', 'extra', 'queue'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
+  ['cashout', 'redteam', 'external', 'external_trained', 'heldout', 'rigor', 'extra', 'queue', 'scale'].forEach((k) => fetch(`model/${k}.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { S.ext[k] = j; if (S.res) renderMetrics(); } }).catch(() => {}));
   // ---------- red team this data: rewrite the planted rings with evasion tactics, then compare models ----------
   function rtSync() {
     const sel = document.getElementById('rtLevel'), btn = document.getElementById('rtRestore'), info = document.getElementById('rtInfo');

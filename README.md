@@ -12,6 +12,25 @@ Everything runs in the browser. No backend, no API keys, no real data.
 
 **Try this in 60 seconds:** press **Inject mule ring** (a new ring is planted and caught live), set **Red team** to **L4 All combined** and switch **Scoring** to **Hardened**, then press **View what Bank A sees** to compare one bank against the consortium. In the **Inspector** tab, open **Decision audit log** and press **Verify chain**, then **Tamper test**.
 
+## What sets MuleScope apart
+
+We read the READMEs of more than 20 other public FIN06 repositories on 19 and 20 December 2026. The right column is the strongest figure we found in any of them.
+
+| | MuleScope | Strongest other FIN06 entry we found |
+|---|---|---|
+| Unseen datasets tested, threshold fixed first | **120** (seeds 101–220), plus 3 scale graphs and one 50,000-account graph | 25 |
+| Largest single graph with published results | **50,253 accounts, 1.2 million transfers, scored with the GNN in 9.9 s**: precision 99.9%, recall 99.98%, 714/714 rings, 0 merchant or payroll alerts | configurable to 50,000 accounts; live demo capped at 2,000 |
+| Planted rings checked | **960** across 120 datasets, plus 714 in the large graph | 100 planted scenarios |
+| Ranking quality (rules + GNN, 120 datasets) | **average precision 0.999, ROC-AUC 0.999**, both with 95% CIs | average precision 0.982 |
+| Graph neural network running live in the browser | **yes** (GraphSAGE, every reason code still shown) | none found |
+| Mules that adapt (red team L1–L4) and a hardened model | **yes**: recall 98.4% under all tactics combined | none found |
+| Proportionate freeze (lien on the traced amount, legal review clock) | **yes** | none found |
+| Proof the detector never reads the answers | **yes**: `scripts/test_label_blind.js` plus a **Run the check now** button in Metrics › How we tested | one other has a test |
+
+**Label-blind check.** Every hidden field (mule flag, ring, role, account type, names, the planted-ring list) is wiped and the same detector is run again. Every score and reason code stays identical, for rules, GraphSAGE and the hardened model, in consortium and single-bank view. Only the evaluator reads labels. The button in the app does the same on whatever dataset is on screen.
+
+**Name.** This repository (`mahak867/mulescope`, created 19 Dec 2026 at 10:12 IST) is our FIN06 entry. Any other project called MuleScope is unrelated.
+
 ## Results (threshold 50, 20 unseen datasets)
 
 | | Rules + GNN (default) | Rules only | Legacy volume rule |
@@ -251,6 +270,9 @@ public/redteam.js   evasion levels 0-4 on planted rings, robustness benchmark an
 public/hardened.js  hardened mode: model choice, live Rules / Rules + GNN / Hardened comparison
 public/freeze.js    proportionate freeze / lien recommendations and appeal pack
 scripts/test_freeze.js  tests for public/freeze.js
+public/blind.js     label-blind check: rescore with every hidden label wiped (browser + Node)
+scripts/test_label_blind.js  proves scores never depend on labels
+scripts/scale_auc_stats.js  50,000-account run and ROC-AUC -> public/model/scale.json
 public/csvimport.js CSV import (own transaction files), sample in public/samples/
 public/stream.js    live stream replay, alert events, investigator feedback and threshold retune
 public/roi.js       impact estimator and regulatory mapping (Metrics tab)

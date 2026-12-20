@@ -623,3 +623,7 @@ table.audit tr.tampered small.h { color: #f08a87; }
 .pa-rated{font-style:normal;color:var(--muted)}
 .callout a{color:var(--accent,#5eead4);text-decoration:underline}
 .tbl td.num em.pm{white-space:nowrap}
+
+.callout.blind .tag{margin-left:4px}
+.callout.blind .ok{color:var(--green)}
+.callout.blind .bad{color:var(--red,#f87171)}

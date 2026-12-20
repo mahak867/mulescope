@@ -2,13 +2,28 @@
 
 **Cross-bank money-mule network detection with explainable graph risk scoring**
 
-MuleScope finds money-mule networks that hide across several banks. It builds a synthetic 30-day ledger for six fictional banks, plants realistic mule rings among legitimate merchants, payroll and everyday customers, and scores every account with an explainable graph engine. Every alert comes with plain-English reason codes, mule clusters are mapped end to end, and precision, recall and false positives are measured live against the planted ground truth.
+**One ring, from the default demo data (seed 2029).** Ring R1 is 9 mule accounts spread over 5 banks. Over the month, ₹6.15 lakh of fraud money flows in and ₹4.31 lakh is pulled out at ATMs and wallet off-ramps. Each bank sees only its own slice, so no single bank sees a ring. MuleScope looks across the consortium and flags R1 **3.8 hours after its first laundered transfer, before any money has left**, with plain-English reasons for every account.
 
-Everything runs in the browser. No backend, no API keys, no real data.
+MuleScope builds a synthetic 30-day ledger for six fictional banks, plants mule rings among legitimate merchants, payroll and everyday customers, and scores every account with an explainable graph engine (reason-code rules plus a GraphSAGE model). Everything runs in the browser. No backend, no API keys, no real customer data.
 
-**Live demo:** https://mulescope-psi.vercel.app (no sign-in; works on desktop and phone). Guided 90-second tour: https://mulescope-psi.vercel.app/?tour=1
+**Start here:** the guided 90-second tour, https://mulescope-psi.vercel.app/?tour=1 · Live demo: https://mulescope-psi.vercel.app (no sign-in; desktop and phone)
 
 **Demo video (2 min, narrated):** https://drive.google.com/file/d/1iaf3_4VU9NTS_Enbid9IS3YpRWKp_VQm/view
+
+## Numbers to trust first
+
+These are our hardest tests. Each says what it was tested on.
+
+| Test | Tested on | Result |
+|---|---|---|
+| Alert precision at a real-world mule rate | Our alerts, re-weighted so mules are 2.6% of accounts (rate from a published study) | **84.0% ± 4.3** across 20 unseen datasets (83.1% on the demo data) |
+| Mules that change tactics | Red team L4: split payments, slow hops and blending in, all at once, 20 unseen datasets | Rules alone **0.0%** recall; hardened model **98.4%** |
+| Someone else's data, untouched | IBM AMLSim, three 20,000-account graphs | **F1 0%**: our rules look for Indian mule patterns that AMLSim doesn't simulate |
+| Someone else's data, retrained | Same IBM graphs, 5-fold cross-validation | **F1 82.0% ± 1.6** vs 22.5% for the volume rule banks use |
+| A laundering pattern it never saw | Trained on IBM cycles only, tested on IBM fan-in | **F1 82.0%** vs 16.8% for the volume rule |
+| Time to detect each mule | 30-day hour-by-hour replay, 20 unseen datasets | Median **3.9 h**; 63.2% within a day |
+
+On our own generator the detector is near perfect: precision about 95%, recall about 100%, average precision 0.999 over 120 unseen datasets. That proves the pipeline works end to end. It is not an estimate for a real bank, which would need calibrating on its own labels.
 
 **Try this in 60 seconds:** press **Inject mule ring** (a new ring is planted and caught live), set **Red team** to **L4 All combined** and switch **Scoring** to **Hardened**, then press **View what Bank A sees** to compare one bank against the consortium. In the **Inspector** tab, open **Decision audit log** and press **Verify chain**, then **Tamper test**.
 

@@ -538,7 +538,8 @@ table.audit .act-released { background: rgba(61,220,151,.12); color: #7fe0b6; }
 .audit-foot .audit-x { margin-left: auto; display: flex; gap: 6px; }
 
 /* proof strip at the top of Metrics */
-.proofs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+.proofs-h { font-size: 10.5px; color: var(--muted); letter-spacing: .02em; margin: 0 0 5px; }
+.proofs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
 .proof-i { text-align: left; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-radius: 6px; padding: 7px 8px; cursor: pointer; color: inherit; font: inherit; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .proof-i:hover, .proof-i:focus-visible { border-color: rgba(255,255,255,.22); }
 .proof-i span { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1101,8 +1101,8 @@
       ['Value moved', inrShort(value)],
       ['Planted rings', S.data.unlabeled ? '–' : `${m.ringsHit}/${m.rings}`, 'g'],
       ['Value through alerts', inrShort(atRisk), 'w'],
-      ['Precision', S.data.unlabeled ? '–' : pct(m.precision), 'g'],
-      ['Recall', S.data.unlabeled ? '–' : pct(m.recall), 'g'],
+      ['Precision (synthetic)', S.data.unlabeled ? '–' : pct(m.precision), 'g'],
+      ['Recall (synthetic)', S.data.unlabeled ? '–' : pct(m.recall), 'g'],
       ['False positives', S.data.unlabeled ? '–' : m.fp],
       ['Cross-bank transfers ≥ ₹10k', crossHi.toLocaleString('en-IN')],
       ['Visibility', S.scope === 'bank' ? 'single bank' : 'consortium'],
@@ -1220,7 +1220,7 @@
     const hs = S.ext && S.ext.heldout && S.ext.heldout.ringMapping;
     $('#tab-metrics').innerHTML = `
       ${proofStrip()}
-      ${box('quality', 'Detection quality', 'vs planted ground truth', `
+      ${box('quality', 'Detection quality', 'on our synthetic data, vs planted labels', `
       <div class="kpis">
         <div class="kpi good"><span>Precision</span><b>${pct(m.precision)}${pm(ho && ho.precision)}</b><small>${m.tp} of ${m.flagged} alerts are mules</small></div>
         <div class="kpi good"><span>Recall</span><b>${pct(m.recall)}${pm(ho && ho.recall)}</b><small>${m.tp} of ${m.tp + m.fn} mules caught</small></div>
@@ -1394,14 +1394,16 @@
   function proofStrip() {
     if (S.data.unlabeled) return '';
     const items = [];
+    // hardest tests first: real-world mule rate, adaptive mules, outside data; then impact
+    if (window.MuleQueue && S.res) { const q = window.MuleQueue.compute(S.data, S.res.scores, S.th); if (q && q.precisionAtRate != null) items.push(['queue', 'At a real-world mule rate', pct(q.precisionAtRate), 'alert precision if mules were 2.6% of accounts']); }
+    const rt = S.ext && S.ext.redteam;
+    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall vs mules that adapt, rules to hardened']); }
+    const xt = S.ext && S.ext.external_trained;
+    if (xt) { const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model)); if (ens && leg) items.push(['external', 'IBM AMLSim, retrained', `F1 ${pct(ens.f1)}`, `vs ${pct(leg.f1)} volume rule \u00b7 0% before retraining`]); }
     const fr = freezeResult();
     if (fr && fr.headline) items.push(['freeze', 'Proportionate freeze', inrShort(fr.headline.innocentUsable), 'innocent balances kept usable']);
-    const rt = S.ext && S.ext.redteam;
-    if (rt) { const lv = rt.levels[rt.levels.length - 1]; items.push(['redteam', `Red team L${lv.level}`, `${pct(lv.rules.recall)} \u2192 ${pct(lv.hardened.recall)}`, 'recall, rules to hardened']); }
-    const xt = S.ext && S.ext.external_trained;
-    if (xt) { const cv = xt.tests.crossValidation.rows, ens = cv.find((r) => /Ensemble/.test(r.model)), leg = cv.find((r) => /Legacy/.test(r.model)); if (ens && leg) items.push(['external', 'IBM AMLSim benchmark', `F1 ${pct(ens.f1)}`, `vs ${pct(leg.f1)} legacy volume rule`]); }
     if (!items.length) return '';
-    return `<div class="proofs">${items.map(([k, t, v, n]) => `<button class="proof-i" data-jump="${k}"><span>${t}</span><b>${v}</b><small>${n}</small></button>`).join('')}</div>`;
+    return `<div class="proofs-h">Hardest tests first</div><div class="proofs">${items.map(([k, t, v, n]) => `<button class="proof-i" data-jump="${k}"><span>${t}</span><b>${v}</b><small>${n}</small></button>`).join('')}</div>`;
   }
   function jumpToBox(key) {
     const d = $(`#tab-metrics [data-box="${key}"]`);

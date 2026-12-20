@@ -1508,7 +1508,7 @@
     for (const [id] of prev) if (!now.has(id)) out.push(['Released', id, 'no traced fraud money at current settings']);
     const CAP = 25;
     out.slice(0, CAP).forEach(([a, id, d]) => audit(a, id, `${d} · ${cause}`));
-    if (out.length > CAP) audit('Flagged', null, `${out.length - CAP} more freeze changes · ${cause}`, []);
+    if (out.length > CAP) audit('Freeze update', null, `${out.length - CAP} more freeze changes · ${cause}`, []);
     S.auditFz = now;
   }
   function downloadAudit(kind) {

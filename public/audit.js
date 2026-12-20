@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
 
-  const ACTIONS = ['Flagged', 'Lien', 'Full freeze', 'Released', 'SAR drafted', 'Release request', 'Ring injected', 'Scenario run', 'Red team'];
+  const ACTIONS = ['Flagged', 'Lien', 'Full freeze', 'Released', 'SAR drafted', 'Release request', 'Ring injected', 'Scenario run', 'Red team', 'Freeze update'];
   const FIELDS = ['index', 'timestamp', 'accountToken', 'action', 'score', 'threshold', 'reasonCodes', 'modelMode', 'detail', 'prevHash', 'hash'];
   const GENESIS = '0'.repeat(64);
 
@@ -111,7 +111,7 @@
     const row = (e) => {
       const hit = t && e.index === t.at;
       const sc = Number.isFinite(e.score) ? `<small class="h">score ${e.score}${Number.isFinite(e.threshold) ? ` / ${e.threshold}` : ''}</small>` : '';
-      return `<tr data-index="${e.index}"${hit ? ' class="tampered"' : ''}><td class="num">${esc(e.timestamp.slice(11, 19))}<small class="h" title="${esc(e.hash)}">${esc(short(e.hash))}</small></td><td class="num">${esc(e.accountToken)}</td><td><span class="act act-${esc(e.action.toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(e.action)}</span>${hit ? `<small class="h">#${e.index} ${esc(t.field)} ${esc(t.from)} → ${esc(t.to)}</small>` : ''}</td><td class="num">${esc(e.reasonCodes.join(' ') || '–')}${sc}</td><td>${esc(e.modelMode)}</td></tr>`;
+      return `<tr data-index="${e.index}"${hit ? ' class="tampered"' : ''}><td class="num">${esc(e.timestamp.slice(11, 19))}<small class="h" title="${esc(e.hash)}">${esc(short(e.hash))}</small></td><td class="num">${esc(e.accountToken)}</td><td><span class="act act-${esc(e.action.toLowerCase().replace(/[^a-z]+/g, '-'))}"${e.detail ? ` title="${esc(e.detail)}"` : ''}>${esc(e.action)}</span>${hit ? `<small class="h">#${e.index} ${esc(t.field)} ${esc(t.from)} → ${esc(t.to)}</small>` : ''}</td><td class="num">${esc(e.reasonCodes.join(' ') || '–')}${sc}</td><td>${esc(e.modelMode)}</td></tr>`;
     };
     let status;
     if (b) status = b.ok ? `<span class="audit-badge ok">✓ Chain intact · ${b.n} records verified</span><span class="sub">${esc(b.engine)} SHA-256 · ${b.ms} ms · 0 server calls</span>` : `<span class="audit-badge bad">✕ Broken at record #${b.at}</span><span class="sub">stored hash no longer matches the record</span>`;
